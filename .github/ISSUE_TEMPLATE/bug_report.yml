@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in OMNIServers is broken or behaves wrongly
+labels: [bug]
+body:
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app?
+      options:
+        - Mac
+        - Desktop (Windows)
+        - Desktop (Linux, test build)
+        - Android
+        - Website
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OMNIServers version
+      placeholder: e.g. 3.2.2
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+      placeholder: e.g. macOS 15.1, Windows 11, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server type and Minecraft version (if relevant)
+      placeholder: e.g. Paper 1.21.4
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a server...
+        2. Press start...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste any error text or crash log. Remove anything private first.
+      render: shell
