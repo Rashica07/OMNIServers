@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or get help
+    url: https://discord.gg/SQwCjE38Jt
+    about: Chat with the community and the maintainers on Discord.
+  - name: Ideas and discussion
+    url: https://github.com/Rashica07/OMNIServers/discussions
+    about: Talk through an idea before opening a feature request.
+  - name: Report a security problem
+    url: https://github.com/Rashica07/OMNIServers/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.

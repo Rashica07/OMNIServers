@@ -1,6 +1,14 @@
-# OMNIServers
+# OMNIServers: free, open source Minecraft server manager
 
-Free, open source Minecraft server manager. Create, run and back up servers on your own computer, with no account and no premium tier.
+[![License: GPL-3.0](https://img.shields.io/github/license/Rashica07/OMNIServers)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Rashica07/OMNIServers?include_prereleases)](https://github.com/Rashica07/OMNIServers/releases)
+[![Website](https://img.shields.io/badge/website-omniservers.kiqa--dev.it-c83246)](https://omniservers.kiqa-dev.it)
+[![Discord](https://img.shields.io/badge/chat-Discord-5865F2)](https://discord.gg/SQwCjE38Jt)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
+
+**[Website](https://omniservers.kiqa-dev.it)** · **[Download](https://omniservers.kiqa-dev.it/downloads.html)** · **[Discord](https://discord.gg/SQwCjE38Jt)** · **[Contribute](CONTRIBUTING.md)**
+
+OMNIServers is a desktop app for Mac, Windows and Linux that creates, runs and backs up Minecraft servers on your own computer. It supports Vanilla, Paper, Fabric, Forge and NeoForge, with no account, no ads and no premium tier. Nothing leaves your machine.
 
 > OMNIServers is a work in progress. Features and details may change before release.
 
@@ -43,6 +51,15 @@ On Windows use `.\setup.ps1`. Other targets: `./setup.sh desktop`, `./setup.sh a
 ## Changing it
 
 Working by hand or with an AI assistant? Read [SKILLS.md](SKILLS.md): where everything lives, how to build and test, and the rules that keep the Mac and Desktop apps in step.
+
+## Contribute and collaborate
+
+Contributions are welcome: bug reports, feature ideas, testing on Linux and Android, docs, translations and code.
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
+- Report a bug or request a feature with the [issue forms](https://github.com/Rashica07/OMNIServers/issues/new/choose).
+- Ask questions and share ideas in [Discussions](https://github.com/Rashica07/OMNIServers/discussions) or on [Discord](https://discord.gg/SQwCjE38Jt).
+- Report security problems privately, see [SECURITY.md](SECURITY.md).
 
 ## Related projects
 
