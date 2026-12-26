@@ -136,6 +136,8 @@ public sealed class BackupsViewModel : ViewModelBase
         if (p is not string id) return;
         if (IsRunning) { ToastService.Shared.Error("Stop the server before restoring a backup."); return; }
         if (!await Dialogs.Current.ConfirmAsync("Restore this backup?", "The server's current files are backed up first and moved aside, then this backup is extracted over them. If anything goes wrong, everything is put back.", "Restore", true, "history")) return;
+        // A world update is moving the files around: restoring now would be overwritten by it.
+        if (_server.Runtime.Maintenance is { } busyNow) { ToastService.Shared.Error(busyNow); return; }
         Busy = true; if (Backups.FirstOrDefault(x => x.Id == id) is { } row) row.Restoring = true;
         try
         {
@@ -187,6 +189,8 @@ public sealed class BackupsViewModel : ViewModelBase
             ? "This older snapshot holds the whole server. The server's current files are backed up first and moved aside, then the snapshot is copied over them. If anything goes wrong, everything is put back."
             : "Only the world goes back. The current world is moved aside (not deleted) and this snapshot is copied in; your mods, plugins and settings stay as they are. If anything goes wrong, the current world is put back.";
         if (!await Dialogs.Current.ConfirmAsync("Go back to this snapshot?", text, "Restore", true, "history")) return;
+        // A world update is moving the files around: restoring now would be overwritten by it.
+        if (_server.Runtime.Maintenance is { } busyNow) { ToastService.Shared.Error(busyNow); return; }
         Busy = true; if (Snapshots.FirstOrDefault(x => x.Id == id) is { } row) row.Restoring = true;
         try
         {

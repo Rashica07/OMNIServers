@@ -196,21 +196,23 @@ public static class OmniHostGuard
     /// <summary>Waits until no world file has changed for a moment: older engines say "saved" just before the last bytes are written.</summary>
     public static async Task WaitUntilQuietAsync(string world, TimeSpan? limit = null)
     {
-        HashSet<(string, long, DateTime)> Mark()
-        {
-            var marks = new HashSet<(string, long, DateTime)>();
-            try { foreach (var f in new DirectoryInfo(world).EnumerateFiles("*", Deep)) marks.Add((f.FullName, f.Length, f.LastWriteTimeUtc)); } catch { }
-            return marks;
-        }
         var end = DateTime.UtcNow + (limit ?? TimeSpan.FromSeconds(15));
-        var last = Mark();
+        var last = Fingerprint(world);
         while (DateTime.UtcNow < end)
         {
             await Task.Delay(700);
-            var now = Mark();
+            var now = Fingerprint(world);
             if (now.SetEquals(last)) return;
             last = now;
         }
+    }
+
+    /// <summary>Every file of the world with its size and time: two equal ones mean nothing was written in between.</summary>
+    public static HashSet<(string, long, DateTime)> Fingerprint(string world)
+    {
+        var marks = new HashSet<(string, long, DateTime)>();
+        try { foreach (var f in new DirectoryInfo(world).EnumerateFiles("*", Deep)) marks.Add((f.FullName, f.Length, f.LastWriteTimeUtc)); } catch { }
+        return marks;
     }
 
     /// <summary>Did the last run end by itself with everything saved? Read from the end of the engine's own log.</summary>
@@ -290,7 +292,7 @@ public static class OmniHostUpdate
         if (free < need) throw new ProvisionException($"Updating needs about {OmniHostTransfer.Format(need)} free for a backup and a copy of the world, and {OmniHostTransfer.Format(free)} is free. Nothing was changed.");
 
         progress?.Report("Backing up first…");
-        var b = BackupManager.BackupNow(serverDir, "before the OMNIHost update", "manual");
+        var b = BackupManager.BackupNow(serverDir, "before the OMNIHost update", "pre-update");
         if (!BackupManager.VerifyAndRecord(serverDir, b.Id)) throw new ProvisionException("The safety backup didn't pass its check, so OMNIServers stopped before touching the world.");
         if (engine is null) return;   // in the standard format already, or on the new engine
 

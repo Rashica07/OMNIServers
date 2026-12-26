@@ -67,6 +67,8 @@ public sealed class ServerRuntime
     OmniHostControl.Endpoint? _control;
     /// <summary>Backups running right now; saving goes back on when the last one is done.</summary>
     int _pauseCount;
+    /// <summary>The world as it was when a backup of a reattached server began: saving can't be switched off there.</summary>
+    HashSet<(string, long, DateTime)>? _worldBeforeBackup;
     /// <summary>Ended by us because it hung: that is a crash, not a stop.</summary>
     volatile bool _endedAsHung;
     CancellationTokenSource? _healthCts;
@@ -527,6 +529,13 @@ public sealed class ServerRuntime
     {
         lock (_gate) { if (_pauseCount > 0) _pauseCount--; if (_pauseCount > 0) return; }
         try { if (IsRunning && _adoptedPid is null) SendCommand("save-on"); } catch { }
+        if (_worldBeforeBackup is { } before && OmniWorld is { } world && !OmniHostGuard.Fingerprint(world).SetEquals(before))
+        {
+            const string why = "The server saved its world again while the backup was being made, so that backup may be incomplete. Stop the server and back up again to be sure.";
+            Push(LogStream.System, "[alert] " + why);
+            Alert?.Invoke($"Check the backup of {DisplayName}", why);
+        }
+        _worldBeforeBackup = null;
     }
 
     // ---- OMNIHost: saving, stopping, watching ---------------------------------------------
@@ -537,8 +546,11 @@ public sealed class ServerRuntime
         _healthCts?.Cancel(); _healthCts = null;
         _control = null;
         lock (_gate) _pauseCount = 0;
+        _worldBeforeBackup = null;
         IsHung = false; _endedAsHung = false; _stopWithoutSaving = false;
     }
+
+    string? OmniWorld => _record is { } r ? Path.Combine(r.Path, PumpkinConfig.LevelName(r.Path)) : null;
 
     async Task<bool> PauseOmniSavesAsync()
     {
@@ -550,6 +562,7 @@ public sealed class ServerRuntime
         {
             if (_adoptedPid is null && first) SendCommand("save-off");
             await SaveOmniWorldAsync();
+            if (_adoptedPid is not null && OmniWorld is { } world) _worldBeforeBackup = OmniHostGuard.Fingerprint(world);
             return true;
         }
         catch (Exception e)

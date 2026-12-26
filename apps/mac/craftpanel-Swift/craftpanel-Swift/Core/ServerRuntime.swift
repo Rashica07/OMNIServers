@@ -88,6 +88,8 @@ final class ServerRuntime {
     /// The running engine's own control channel, when it has one.
     @MainActor private var control: OmniHostControl.Endpoint?
     @MainActor private var serverDir: URL?
+    /// The world as it was when a backup of a reattached server began: saving can't be switched off there.
+    @MainActor private var worldBeforeBackup: [String: Date]?
     /// Backups running right now; saving goes back on when the last one is done.
     @MainActor private var pauseCount = 0
     /// Answered before, and now not for two minutes. The scheduler restarts it when the owner allows that.
@@ -258,7 +260,18 @@ final class ServerRuntime {
     /// The last backup to finish turns saving back on.
     @MainActor func resumeSaves() {
         pauseCount = max(0, pauseCount - 1)
-        if pauseCount == 0 { try? writeStdin("save-on") }
+        guard pauseCount == 0 else { return }
+        try? writeStdin("save-on")
+        if let before = worldBeforeBackup, let world = omniWorld, OmniHostGuard.fingerprint(world: world) != before {
+            let why = "The server saved its world again while the backup was being made, so that backup may be incomplete. Stop the server and back up again to be sure."
+            push(.system, "[alert] \(why)")
+            if !isRunningUnitTests { Toasts.shared.error("Check the backup of \(displayName)", detail: why) }
+        }
+        worldBeforeBackup = nil
+    }
+
+    @MainActor private var omniWorld: URL? {
+        serverDir.map { $0.appending(path: PumpkinConfig.levelName(serverDir: $0), directoryHint: .isDirectory) }
     }
 
     @MainActor private func pauseOmniSaves() async throws -> Bool {
@@ -270,6 +283,7 @@ final class ServerRuntime {
         do {
             if adoptedPid == nil, pauseCount == 1 { try writeStdin("save-off") }
             try await saveOmniWorld()
+            if adoptedPid != nil, let world = omniWorld { worldBeforeBackup = OmniHostGuard.fingerprint(world: world) }
             return true
         } catch {
             resumeSaves()
@@ -408,6 +422,7 @@ final class ServerRuntime {
         healthTask = nil
         control = nil
         pauseCount = 0
+        worldBeforeBackup = nil
         isHung = false
         endedAsHung = false
         stopWithoutSaving = false

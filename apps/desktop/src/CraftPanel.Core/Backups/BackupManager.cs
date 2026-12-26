@@ -223,12 +223,12 @@ public static class BackupManager
     public static void Prune(string dir, int keep)
     {
         if (keep <= 0) return;
-        foreach (var old in List(dir).Where(b => b.Trigger is not ("pre-restore" or "imported")).Skip(keep)) try { Delete(dir, old.Id); } catch { }
+        foreach (var old in List(dir).Where(b => b.Trigger is not ("pre-restore" or "imported" or "pre-update")).Skip(keep)) try { Delete(dir, old.Id); } catch { }
     }
 
     public static void PruneTiered(string dir, int recentHours, int dailyDays, long? now = null)
     {
-        var prunable = List(dir).Where(b => b.Trigger is not ("pre-restore" or "imported")).ToList();
+        var prunable = List(dir).Where(b => b.Trigger is not ("pre-restore" or "imported" or "pre-update")).ToList();
         var keep = Retention.TieredKeepIds(prunable.Select(b => (b.Id, b.CreatedAt)), now ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(), recentHours, dailyDays);
         foreach (var b in prunable.Where(b => !keep.Contains(b.Id))) try { Delete(dir, b.Id); } catch { }
     }

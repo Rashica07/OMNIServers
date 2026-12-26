@@ -171,23 +171,27 @@ nonisolated enum OmniHostGuard {
 
     /// Waits until no world file has changed for a moment: older engines say "saved" just before the last bytes are written.
     static func waitUntilQuiet(world: URL, limit: TimeInterval = 15) async {
-        func mark() -> [String: Date] {
-            var out: [String: Date] = [:]
-            guard let en = FileManager.default.enumerator(at: world, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]) else { return out }
-            for case let u as URL in en {
-                let v = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-                out[u.path + "#\(v?.fileSize ?? 0)"] = v?.contentModificationDate
-            }
-            return out
-        }
         let end = Date().addingTimeInterval(limit)
-        var last = mark()
+        var last = fingerprint(world: world)
         while Date() < end {
             try? await Task.sleep(for: .milliseconds(700))
-            let now = mark()
+            let now = fingerprint(world: world)
             if now == last { return }
             last = now
         }
+    }
+
+    /// Every file of the world with its size and time: two equal ones mean nothing was written in between.
+    static func fingerprint(world: URL) -> [String: Date] {
+        var out: [String: Date] = [:]
+        guard let en = FileManager.default.enumerator(at: world, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]) else { return out }
+        for case let u as URL in en {
+            var fresh = URL(fileURLWithPath: u.path)
+            fresh.removeAllCachedResourceValues()
+            let v = try? fresh.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            out[u.path + "#\(v?.fileSize ?? 0)"] = v?.contentModificationDate
+        }
+        return out
     }
 
     /// Did the last run end by itself with everything saved? Read from the end of the engine's own log.
@@ -265,7 +269,7 @@ nonisolated enum OmniHostUpdate {
         }
 
         progress("Backing up first…")
-        let b = try BackupManager.backupNow(dir: serverDir, label: "before the OMNIHost update", trigger: "manual") { _ in }
+        let b = try BackupManager.backupNow(dir: serverDir, label: "before the OMNIHost update", trigger: "pre-update") { _ in }
         guard try BackupManager.verifyAndRecord(dir: serverDir, id: b.id) else {
             throw ProvisionError.message("The safety backup didn't pass its check, so OMNIServers stopped before touching the world.")
         }

@@ -23,7 +23,7 @@ nonisolated struct Backup: Codable, Sendable, Identifiable {
     var createdAt: Int64
     var sizeBytes: UInt64
     var label: String?
-    /// "manual" | "pre-restore" | "scheduled"
+    /// "manual" | "pre-restore" | "scheduled" | "pre-update" (never pruned: it is the way back from a world update)
     var trigger: String
     /// Result of the last integrity check (nil = never checked).
     var verified: Bool?
@@ -278,7 +278,7 @@ nonisolated enum BackupManager {
     @discardableResult
     static func prune(dir: URL, keep: Int) -> [Retention.PruneFailure] {
         guard keep > 0 else { return [] }
-        let prunable = list(dir: dir).filter { $0.trigger != "pre-restore" && $0.trigger != "imported" }
+        let prunable = list(dir: dir).filter { !["pre-restore", "imported", "pre-update"].contains($0.trigger) }
         let protected = Retention.protectedIDs(prunable.map { ($0.id, $0.createdAt, $0.pinned) })
         var failures: [Retention.PruneFailure] = []
         for old in prunable.dropFirst(keep) where !protected.contains(old.id) {
@@ -307,7 +307,7 @@ nonisolated enum BackupManager {
     /// Smart retention for zip backups (pre-restore ones are spared).
     @discardableResult
     static func pruneTiered(dir: URL, recentHours: Int, dailyDays: Int, now: Int64 = Int64(Date().timeIntervalSince1970)) -> [Retention.PruneFailure] {
-        let prunable = list(dir: dir).filter { $0.trigger != "pre-restore" && $0.trigger != "imported" }
+        let prunable = list(dir: dir).filter { !["pre-restore", "imported", "pre-update"].contains($0.trigger) }
         let keep = Retention.tieredKeepIDs(prunable.map { ($0.id, $0.createdAt) }, now: now,
                                            recentHours: recentHours, dailyDays: dailyDays)
         let protected = Retention.protectedIDs(prunable.map { ($0.id, $0.createdAt, $0.pinned) })

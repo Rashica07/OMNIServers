@@ -196,6 +196,8 @@ private struct ZipBackupsTab: View {
     }
 
     private func restore(_ id: String) async {
+        // A world update is moving the files around: restoring now would be overwritten by it.
+        if let busyNow = processes.runtime(for: server.id).maintenance { errorText = busyNow; return }
         work = .restore(id); errorText = nil
         defer { work = nil }
         let dirPath = server.path
@@ -335,6 +337,8 @@ private struct TimeMachineTab: View {
     }
 
     private func restore(_ id: String) async {
+        // A world update is moving the files around: restoring now would be overwritten by it.
+        if let busyNow = processes.runtime(for: server.id).maintenance { errorText = busyNow; return }
         work = .restore(id); errorText = nil
         defer { work = nil }
         let dirPath = server.path
