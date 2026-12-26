@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>3.2.0</Version>
+    <Version>3.3.0</Version>
     <Product>OMNIServers</Product>
     <Company>OMNIServers</Company>
     <AssemblyTitle>OMNIServers</AssemblyTitle>
