@@ -17,7 +17,6 @@ struct SettingsView: View {
     @State private var edited: [String: String] = [:]
     @State private var saving = false
     @State private var errorText: String?
-    @State private var savedFlash = false
     @State private var showingRemoveConfirm = false
     @State private var lowSpecMode = "Small survival server"
     @State private var lowSpecPlayers = 2
@@ -78,15 +77,6 @@ struct SettingsView: View {
         .cpConfirm($showingRemoveConfirm, icon: "trash", title: "Remove \(server.name)?",
                    message: "Takes it out of OMNIServers's list. Your world and files stay exactly where they are on disk.",
                    verb: "Remove", danger: true) { removeServer() }
-        .toolbar {
-            ToolbarItem {
-                if savedFlash {
-                    Label("Saved", icon: "check-circle")
-                        .foregroundStyle(CPColor.ok)
-                        .font(CPFont.caption())
-                }
-            }
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !edited.isEmpty {
                 HStack(spacing: 10) {
@@ -196,7 +186,7 @@ struct SettingsView: View {
                     field: field,
                     current: edited[field.key] ?? field.value,
                     disabled: saving,
-                    onChange: { edited[field.key] = $0; savedFlash = false }
+                    onChange: { edited[field.key] = $0 }
                 )
             }
         }
@@ -210,7 +200,7 @@ struct SettingsView: View {
                     Text(kv.0).font(CPFont.mono(11)).foregroundStyle(CPColor.inkDim)
                         .frame(width: 220, alignment: .leading).lineLimit(1).truncationMode(.middle)
                     TextField("", text: Binding(get: { edited[kv.0] ?? kv.1 },
-                                                set: { edited[kv.0] = $0; savedFlash = false }))
+                                                set: { edited[kv.0] = $0 }))
                         .controlSize(.small).font(CPFont.mono(12)).disabled(saving)
                 }
             }
@@ -264,10 +254,7 @@ struct SettingsView: View {
             _ = try ServerSettings.apply(serverDir: server.path, changes: Array(edited))
             edited = [:]
             reload()
-            savedFlash = true
             Toasts.shared.show("Settings saved", detail: isRunning ? "Some changes apply after a restart" : "")
-            try? await Task.sleep(for: .seconds(2))
-            savedFlash = false
         } catch {
             errorText = error.localizedDescription
         }

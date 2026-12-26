@@ -190,6 +190,12 @@ struct AddonsView: View {
 
     private var installedTab: some View {
         CPPage {
+            // In the page, not in a toolbar: a toolbar on this window moves macOS's close, minimise and zoom buttons.
+            HStack {
+                Text("Installed").font(CPFont.body(.semibold)).foregroundStyle(CPColor.ink)
+                Spacer()
+                Button("Check for updates") { Task { await checkUpdates() } }.cpButton(.secondary, size: .sm)
+            }
             if let errorText {
                 CPBanner(tone: .warn, message: errorText)
             }
@@ -207,15 +213,6 @@ struct AddonsView: View {
             }
         }
         .cpListMotion(installedRows.map(\.id))
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await checkUpdates() }
-                } label: {
-                    Label("Check for Updates", icon: "refresh")
-                }
-            }
-        }
     }
 
     private func reloadInstalled() {

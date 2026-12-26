@@ -19,8 +19,9 @@ Windows/Linux 750 pass, then the router sentence changed and the 113 page and wi
 
 ## After step 6 (2026-12-26): the four UI complaints and steps 7 to 9
 
-- Window buttons: the code that moved macOS's own is deleted, so no window places them itself. A test compares the main
-  window's with a plain window's; the other windows were not opened by it.
+- Window buttons: macOS's own, at its own place. The code that moved them is deleted, and so are the toolbars of two
+  pages (server Settings and Add-ons): a toolbar on the main window moves the buttons 10 points in and down (measured
+  with a small test app). A test keeps toolbars to sheets. In the real app only the main window's first page was compared.
 - Sidebar button: one spot in both widths, both apps. The sidebar glides open and shut.
 - Movement: the list is in design.md section 4. Step 9's report is [consistency.md](consistency.md).
 - Website: looked at in WebKit at 390, 820 and 1440 px, dark and light. Fixed: footer links wrapping on a phone, the 404

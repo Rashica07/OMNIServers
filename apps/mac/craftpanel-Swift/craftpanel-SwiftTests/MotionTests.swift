@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import SwiftUI
 import Testing
 @testable import craftpanel_Swift
@@ -13,6 +14,20 @@ import Testing
         #expect(abs(x(0.375) + 6) < 0.001)
         #expect(abs(x(1)) < 0.001)
         #expect(abs(x(2)) < 0.001)
+    }
+
+    /// A toolbar on the main window moves macOS's buttons 10 points in and down, so only sheets may have one.
+    @Test func noPageAddsAToolbarToTheMainWindow() throws {
+        let app = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "craftpanel-Swift")
+        let files = FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        #expect(files.count > 50)
+        var found: [String: Int] = [:]
+        for file in files {
+            let n = try String(contentsOf: file, encoding: .utf8).components(separatedBy: ".toolbar {").count - 1
+            if n > 0 { found[file.lastPathComponent] = n }
+        }
+        // The text editor of Files and the two name questions of Worlds: all three are sheets.
+        #expect(found == ["FilesView.swift": 1, "WorldsView.swift": 2])
     }
 
     /// The traffic lights are the system's own: no window of the app moves, resizes or re-homes them.
