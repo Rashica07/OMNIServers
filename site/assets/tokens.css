@@ -1,0 +1,78 @@
+/* Generated from docs/design-tokens.json by scripts/gen_tokens.py. Change the JSON, not this file. */
+:root {
+  color-scheme: dark light;
+  --bg: #07090E;
+  --pane: rgb(12 14 20 / 0.86);
+  --surface: rgb(16 18 26 / 0.84);
+  --surface-2: rgb(255 255 255 / 0.035);
+  --surface-3: rgb(255 255 255 / 0.055);
+  --selected: rgb(255 255 255 / 0.16);
+  --overlay: rgb(13 15 22 / 0.96);
+  --solid: #17171D;
+  --field: rgb(0 0 0 / 0.45);
+  --line-soft: rgb(255 255 255 / 0.09);
+  --line: rgb(255 255 255 / 0.12);
+  --line-strong: rgb(255 255 255 / 0.24);
+  --ink: #FFFFFF;
+  --ink-2: #B4B4BC;
+  --ink-3: #A6A6AE;
+  --focus: #FFFFFF;
+  --ok: #4ADE80;
+  --ok-soft: #4ADE80;
+  --ok-muted: rgb(74 222 128 / 0.12);
+  --warn: #FCD34D;
+  --warn-muted: rgb(252 211 77 / 0.12);
+  --bad: #F87171;
+  --bad-soft: #FCA5A5;
+  --bad-muted: rgb(248 113 113 / 0.12);
+  --accent: #C83246;
+  --accent-hover: #B42D3F;
+  --accent-press: #A02838;
+  --accent-soft: #F0707F;
+  --on-accent: #FFFFFF;
+  --console: #08090D;
+  --console-line: rgb(255 255 255 / 0.12);
+  --console-ink: #FFFFFF;
+  --console-faint: #A6A6AE;
+  --console-ok: #4ADE80;
+  --console-warn: #FCD34D;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #EAEAEE;
+    --pane: rgb(247 247 249 / 0.91);
+    --surface: rgb(234 234 238 / 0.91);
+    --surface-2: rgb(0 0 0 / 0.03);
+    --surface-3: rgb(0 0 0 / 0.05);
+    --selected: rgb(0 0 0 / 0.1);
+    --overlay: rgb(244 244 247 / 0.96);
+    --solid: #F7F7F9;
+    --field: rgb(255 255 255 / 0.75);
+    --line-soft: rgb(0 0 0 / 0.06);
+    --line: rgb(0 0 0 / 0.1);
+    --line-strong: rgb(0 0 0 / 0.2);
+    --ink: #1D1D1F;
+    --ink-2: #4E4E54;
+    --ink-3: #59595F;
+    --focus: #1D1D1F;
+    --ok: #176A35;
+    --ok-soft: #166432;
+    --ok-muted: rgb(23 106 53 / 0.1);
+    --warn: #6E4C00;
+    --warn-muted: rgb(110 76 0 / 0.1);
+    --bad: #B0243A;
+    --bad-soft: #A42136;
+    --bad-muted: rgb(176 36 58 / 0.1);
+    --accent: #C83246;
+    --accent-hover: #B42D3F;
+    --accent-press: #A02838;
+    --accent-soft: #962634;
+    --on-accent: #FFFFFF;
+    --console: #08090D;
+    --console-line: rgb(255 255 255 / 0.12);
+    --console-ink: #FFFFFF;
+    --console-faint: #A6A6AE;
+    --console-ok: #4ADE80;
+    --console-warn: #FCD34D;
+  }
+}
