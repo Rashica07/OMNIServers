@@ -17,7 +17,7 @@ apps/desktop   Avalonia app for Windows and Linux
   tests/CraftPanel.Tests     xUnit tests
 apps/android   Compose remote control for a running desktop/Mac app
 site           the website (plain HTML, deployed to GitHub Pages)
-docs           plans and design notes (OMNIHOST-PLAN.md, DESIGN_TOKENS.md, ...)
+docs           plans and design notes (OMNIHOST-PLAN.md, design.md, ...)
 ```
 
 Names like `craftpanel`, `CraftPanel.*` and bundle ids are the project's old name. **Do not rename identifiers, bundle ids, namespaces or the Sparkle feed in a drive-by change:** they affect updates, saved data and signing. Rename only as its own deliberate change.
@@ -61,7 +61,9 @@ Live tests that download or run real engines are off by default. `OMNI_LIVE=1` t
 | Change what Play does | `Core/OMNILauncherLink.swift` writes `join-request.json` for the OMNI Launcher |
 | Add or change a screen | `Views/`, then mirror it in `apps/desktop/src/CraftPanel.App` |
 | Backups, snapshots, retention | `BackupManager.swift`, `SnapshotManager.swift`, `Retention.swift` |
-| Colours, spacing | `Core/CPTheme.swift`, `docs/DESIGN_TOKENS.md` |
+| Colours | `docs/design-tokens.json`, then `python3 scripts/gen_tokens.py`: it writes the colours of the Mac app, the Windows/Linux app and the website (`site/assets/tokens.css`). What each one is for: `docs/design.md` |
+| Font, spacing, corners | `Core/CPTheme.swift` (Desktop: `Styles/Controls.axaml`) |
+| Icons | Lucide in both apps, by the same names. Add the path to `Controls/IconDataExtra.cs`, then run `apps/mac/craftpanel-Swift/scripts/gen_icons.swift` for the Mac |
 | Release a Mac build | `apps/mac/scripts/make-dmgs.sh`, then `gh release create swift-v<version>` with the two DMGs. Installs older than 3.2.0 read the old `Rashica07/craftpanel` repo, so mirror each release there too until they have died out |
 | Release Desktop | `apps/desktop/scripts/build-windows.sh` / `build-linux.sh`; tag `windows-v<version>` |
 | Edit the website | `site/*.html`; `site/CNAME` holds the domain |

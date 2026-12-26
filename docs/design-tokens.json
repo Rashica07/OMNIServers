@@ -1,0 +1,135 @@
+{
+  "_about": "Every colour of the OMNIServers look. Source of truth for the Mac and the Windows/Linux app. After a change run scripts/gen_tokens.py. A value is a colour, optionally followed by how see-through it is (100% = solid). Meaning of each name: docs/design.md, section 3.",
+  "themes": {
+    "dark": {
+      "backdrop": "#07090E",
+      "bg": "#0C0E14 86%",
+      "surface": "#10121A 84%",
+      "surface2": "#FFFFFF 3.5%",
+      "surface3": "#FFFFFF 5.5%",
+      "surface4": "#FFFFFF 16%",
+      "overlay": "#0D0F16 96%",
+      "solid": "#17171D",
+      "field": "#000000 45%",
+      "lineSoft": "#FFFFFF 9%",
+      "line": "#FFFFFF 12%",
+      "lineStrong": "#FFFFFF 24%",
+      "ink": "#FFFFFF",
+      "inkDim": "#B4B4BC",
+      "inkFaint": "#A6A6AE",
+      "inkGhost": "#FFFFFF 40%",
+      "focus": "#FFFFFF",
+      "ok": "#4ADE80",
+      "okSoft": "#4ADE80",
+      "okMuted": "#4ADE80 12%",
+      "warn": "#FCD34D",
+      "warnSoft": "#FCD34D",
+      "warnMuted": "#FCD34D 12%",
+      "bad": "#F87171",
+      "badSoft": "#FCA5A5",
+      "badMuted": "#F87171 12%",
+      "info": "#B4B4BC",
+      "infoSoft": "#B4B4BC",
+      "infoMuted": "#FFFFFF 5.5%",
+      "danger": "#EF4444 14%",
+      "dangerHover": "#EF4444 24%",
+      "dangerLine": "#EF4444 30%",
+      "onDanger": "#FCA5A5"
+    },
+    "light": {
+      "backdrop": "#EAEAEE",
+      "bg": "#F7F7F9 91%",
+      "surface": "#EAEAEE 91%",
+      "surface2": "#000000 3%",
+      "surface3": "#000000 5%",
+      "surface4": "#000000 10%",
+      "overlay": "#F4F4F7 96%",
+      "solid": "#F7F7F9",
+      "field": "#FFFFFF 75%",
+      "lineSoft": "#000000 6%",
+      "line": "#000000 10%",
+      "lineStrong": "#000000 20%",
+      "ink": "#1D1D1F",
+      "inkDim": "#4E4E54",
+      "inkFaint": "#59595F",
+      "inkGhost": "#1D1D1F 40%",
+      "focus": "#1D1D1F",
+      "ok": "#176A35",
+      "okSoft": "#166432",
+      "okMuted": "#176A35 10%",
+      "warn": "#6E4C00",
+      "warnSoft": "#6E4C00",
+      "warnMuted": "#6E4C00 10%",
+      "bad": "#B0243A",
+      "badSoft": "#A42136",
+      "badMuted": "#B0243A 10%",
+      "info": "#4E4E54",
+      "infoSoft": "#4E4E54",
+      "infoMuted": "#000000 5%",
+      "danger": "#B0243A 10%",
+      "dangerHover": "#B0243A 18%",
+      "dangerLine": "#B0243A 30%",
+      "onDanger": "#991F32"
+    }
+  },
+  "fixed": {
+    "_about": "The same in both themes: the console stays dark because Minecraft's own chat colours are made for a dark background.",
+    "console": "#08090D",
+    "consoleLine": "#FFFFFF 12%",
+    "consoleInk": "#FFFFFF",
+    "consoleDim": "#B4B4BC",
+    "consoleFaint": "#A6A6AE",
+    "consoleOk": "#4ADE80",
+    "consoleWarn": "#FCD34D",
+    "consoleBad": "#F87171",
+    "consoleAccent": "#F0707F",
+    "chart": "#0A84FF"
+  },
+  "accents": {
+    "crimson": {
+      "label": "Crimson",
+      "dark":  { "accent": "#C83246", "accentHover": "#B42D3F", "accentPress": "#A02838", "accentSoft": "#F0707F", "accentMuted": "#C83246 18%", "onAccent": "#FFFFFF" },
+      "light": { "accent": "#C83246", "accentHover": "#B42D3F", "accentPress": "#A02838", "accentSoft": "#962634", "accentMuted": "#C83246 12%", "onAccent": "#FFFFFF" }
+    },
+    "neutral": {
+      "label": "Neutral",
+      "dark":  { "accent": "#FFFFFF", "accentHover": "#E4E4E7", "accentPress": "#C9C9CE", "accentSoft": "#FFFFFF", "accentMuted": "#FFFFFF 16%", "onAccent": "#000000" },
+      "light": { "accent": "#1D1D1F", "accentHover": "#3A3A3D", "accentPress": "#000000", "accentSoft": "#1D1D1F", "accentMuted": "#000000 10%", "onAccent": "#FFFFFF" }
+    },
+    "purple": {
+      "label": "Purple",
+      "dark":  { "accent": "#8652FF", "accentHover": "#9263FF", "accentPress": "#9E75FF", "accentSoft": "#A984FF", "accentMuted": "#8652FF 18%", "onAccent": "#000000" },
+      "light": { "accent": "#8652FF", "accentHover": "#9263FF", "accentPress": "#9E75FF", "accentSoft": "#5E39B2", "accentMuted": "#8652FF 12%", "onAccent": "#000000" }
+    },
+    "blue": {
+      "label": "Blue",
+      "dark":  { "accent": "#0A84FF", "accentHover": "#2290FF", "accentPress": "#3B9DFF", "accentSoft": "#409FFF", "accentMuted": "#0A84FF 18%", "onAccent": "#000000" },
+      "light": { "accent": "#0A84FF", "accentHover": "#2290FF", "accentPress": "#3B9DFF", "accentSoft": "#0653A1", "accentMuted": "#0A84FF 12%", "onAccent": "#000000" }
+    },
+    "teal": {
+      "label": "Teal",
+      "dark":  { "accent": "#30B0C7", "accentHover": "#45B8CD", "accentPress": "#59C0D2", "accentSoft": "#45B8CD", "accentMuted": "#30B0C7 18%", "onAccent": "#000000" },
+      "light": { "accent": "#30B0C7", "accentHover": "#45B8CD", "accentPress": "#59C0D2", "accentSoft": "#195D69", "accentMuted": "#30B0C7 12%", "onAccent": "#000000" }
+    },
+    "green": {
+      "label": "Green",
+      "dark":  { "accent": "#30D158", "accentHover": "#45D669", "accentPress": "#59DA79", "accentSoft": "#30D158", "accentMuted": "#30D158 18%", "onAccent": "#000000" },
+      "light": { "accent": "#30D158", "accentHover": "#45D669", "accentPress": "#59DA79", "accentSoft": "#17642A", "accentMuted": "#30D158 12%", "onAccent": "#000000" }
+    },
+    "yellow": {
+      "label": "Yellow",
+      "dark":  { "accent": "#FFB020", "accentHover": "#FFB836", "accentPress": "#FFC04D", "accentSoft": "#FFB020", "accentMuted": "#FFB020 18%", "onAccent": "#000000" },
+      "light": { "accent": "#FFB020", "accentHover": "#FFB836", "accentPress": "#FFC04D", "accentSoft": "#6E4C00", "accentMuted": "#FFB020 12%", "onAccent": "#000000" }
+    },
+    "orange": {
+      "label": "Orange",
+      "dark":  { "accent": "#FF6A14", "accentHover": "#FF792C", "accentPress": "#FF8843", "accentSoft": "#FF8843", "accentMuted": "#FF6A14 18%", "onAccent": "#000000" },
+      "light": { "accent": "#FF6A14", "accentHover": "#FF792C", "accentPress": "#FF8843", "accentSoft": "#8F3B0B", "accentMuted": "#FF6A14 12%", "onAccent": "#000000" }
+    },
+    "pink": {
+      "label": "Pink",
+      "dark":  { "accent": "#FF375F", "accentHover": "#FF4B6F", "accentPress": "#FF5F7F", "accentSoft": "#FF6584", "accentMuted": "#FF375F 18%", "onAccent": "#000000" },
+      "light": { "accent": "#FF375F", "accentHover": "#FF4B6F", "accentPress": "#FF5F7F", "accentSoft": "#9C223A", "accentMuted": "#FF375F 12%", "onAccent": "#000000" }
+    }
+  }
+}
