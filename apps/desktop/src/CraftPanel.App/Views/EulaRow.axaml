@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:CraftPanel.App.Controls"
+             xmlns:core="using:CraftPanel.Core"
+             x:Class="CraftPanel.App.Views.EulaRow">
+  <Border Background="{DynamicResource Cp.Surface2}" BorderBrush="{DynamicResource Cp.Line}" BorderThickness="1" CornerRadius="20" Padding="15,11,13,11">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+      <c:AgreeBox Name="Box" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="2">
+          <TextBlock Text="{x:Static core:CreateFlow.EulaText}" Classes="body" FontWeight="Medium" TextWrapping="Wrap" />
+          <TextBlock Text="{x:Static core:CreateFlow.EulaHint}" Classes="dim small" TextWrapping="Wrap" />
+        </StackPanel>
+      </c:AgreeBox>
+      <Button Name="Read" Grid.Column="1" Classes="sm" VerticalAlignment="Center" ToolTip.Tip="{x:Static core:Eula.Url}">
+        <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="external-link" Width="14" Height="14" /><TextBlock Text="Read it" /></StackPanel>
+      </Button>
+    </Grid>
+  </Border>
+</UserControl>

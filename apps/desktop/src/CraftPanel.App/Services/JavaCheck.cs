@@ -10,7 +10,7 @@ public static class JavaCheck
 
     public static async Task<Problem?> CheckAsync(ServerRecord r)
     {
-        if (r.ServerType.IsBedrock()) return null;
+        if (!r.ServerType.UsesJava()) return null;
         var need = r.McVersion is { } mc ? JavaProbe.RequiredJava(mc) : 17u;
         var path = JavaProbe.AutoResolve(r.JavaPath, r.McVersion) ?? r.JavaPath;
         var info = await JavaProbe.ProbeAsync(path);
@@ -28,12 +28,12 @@ public static class JavaCheck
             await Dialogs.Current.ShowMessageAsync("Java is missing", p.Message + "\n\nInstall a matching JDK (for example Eclipse Temurin) and pick it in the server's Settings.");
             return false;
         }
-        if (!await Dialogs.Current.ConfirmAsync("Install Java?", $"{p.Message}\n\nCraftPanel can download Eclipse Temurin {f} (checksum-verified, about 50 MB) and use it for this server.", $"Install Java {f}"))
+        if (!await Dialogs.Current.ConfirmAsync("Install Java?", $"{p.Message}\n\nOMNIServers can download Eclipse Temurin {f} (checksum-verified, about 50 MB) and use it for this server.", $"Install Java {f}"))
             return false;
         var lastStage = "";
         var progress = new Progress<ProvisionProgress>(pp =>
         {
-            if (pp.Stage != lastStage) { lastStage = pp.Stage; ToastService.Shared.Show(pp.Message, "", "cloud-download", "info", null, 3); }
+            if (pp.Stage != lastStage) { lastStage = pp.Stage; ToastService.Shared.Show(pp.Message, "", "cloud-download", "info"); }
         });
         try
         {

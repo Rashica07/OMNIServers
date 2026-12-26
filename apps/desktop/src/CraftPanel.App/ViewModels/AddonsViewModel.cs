@@ -1,3 +1,4 @@
+using CraftPanel.App.Controls;
 using System.Collections.ObjectModel;
 using Avalonia.Media.Imaging;
 using CraftPanel.App.Services;
@@ -27,8 +28,9 @@ public sealed class AddonRow : ViewModelBase
     public bool CanInstall => !_installed && !_busy;
 }
 
-public sealed class InstalledRow(InstalledEntry e) : ViewModelBase
+public sealed class InstalledRow(InstalledEntry e) : ViewModelBase, IRow
 {
+    string IRow.Key => ProjectId;
     public InstalledEntry Entry { get; } = e;
     public string Title => Entry.Title;
     public string Version => Entry.VersionNumber;
@@ -47,6 +49,8 @@ public sealed class AddonsViewModel : ViewModelBase
     CancellationTokenSource? _cts;
 
     ServerRecord R => _server.Record;
+    /// <summary>The Modrinth search. A test puts its own here, so no test goes on the internet.</summary>
+    public static Func<string, ServerType, string, string, string?, string?, int, CancellationToken, Task<ModrinthSearchResult>> Search { get; set; } = ModrinthClient.SearchAsync;
     public ObservableCollection<AddonRow> Results { get; } = [];
     public ObservableCollection<InstalledRow> Installed { get; } = [];
     public ObservableCollection<KindChoice> Kinds { get; } = [];
@@ -80,9 +84,15 @@ public sealed class AddonsViewModel : ViewModelBase
     public string Query { get => _query; set => Set(ref _query, value); }
     public string Status { get => _status; private set { Set(ref _status, value); Raise(nameof(HasStatus)); } }
     public bool HasStatus => _status.Length > 0;
+    string _loadError = "";
+    /// <summary>The search didn't answer: said where the results would be, with a way to try again.</summary>
+    public string LoadError { get => _loadError; private set { Set(ref _loadError, value); Raise(nameof(HasLoadError)); Raise(nameof(NoResults)); } }
+    public bool HasLoadError => _loadError.Length > 0;
     public bool Loading { get => _loading; private set { Set(ref _loading, value); MoreCommand.RaiseCanExecuteChanged(); } }
     public bool CanLoadMore => Results.Count < _total && !_loading;
-    public bool NoResults => !_loading && Results.Count == 0;
+    public bool NoResults => !HasLoadError && !_loading && Results.Count == 0;
+    /// <summary>The Mac's words: nothing typed asks for a search, something typed found nothing.</summary>
+    public string NoResultsTitle => Query.Trim().Length == 0 ? $"Search for {Kinds.First(k => k.Id == _kind).Label.ToLowerInvariant()}." : "No results.";
     public bool NoInstalled => Installed.Count == 0;
     public string McLine => R.McVersion is { } v ? $"Showing what works on {R.ServerType.Label()} {v}; anything without a build for {v} is marked." : "";
 
@@ -105,17 +115,17 @@ public sealed class AddonsViewModel : ViewModelBase
         _cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
         if (fresh) { _offset = 0; Results.Clear(); }
-        Loading = true; Status = "";
+        Loading = true; Status = ""; LoadError = "";
         try
         {
-            var r = await ModrinthClient.SearchAsync(R.Path, R.ServerType, Query.Trim(), _kind, null, R.McVersion, _offset, cts.Token);
+            var r = await Search(R.Path, R.ServerType, Query.Trim(), _kind, null, R.McVersion, _offset, cts.Token);
             if (cts.IsCancellationRequested) return;
             foreach (var h in r.Hits) Results.Add(new AddonRow(h));
             _offset += r.Hits.Count; _total = r.Total;
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) { Status = "Couldn't reach Modrinth: " + e.Message; }
-        finally { if (_cts == cts) { Loading = false; Raise(nameof(NoResults)); Raise(nameof(CanLoadMore)); MoreCommand.RaiseCanExecuteChanged(); } }
+        catch (Exception e) { LoadError = "Couldn't reach Modrinth: " + e.Message; }
+        finally { if (_cts == cts) { Loading = false; Raise(nameof(NoResults)); Raise(nameof(NoResultsTitle)); Raise(nameof(CanLoadMore)); MoreCommand.RaiseCanExecuteChanged(); } }
     }
 
     void ReloadInstalled()

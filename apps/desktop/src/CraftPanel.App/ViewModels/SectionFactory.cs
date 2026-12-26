@@ -14,7 +14,7 @@ public static class SectionFactory
         ServerSection.Chat => new ChatViewModel(server),
         ServerSection.Players => new PlayersViewModel(server),
         ServerSection.Backups => new BackupsViewModel(server),
-        ServerSection.Network => new NetworkViewModel(server),
+        ServerSection.Network => new NetworkViewModel(server, detail.OpenSettings),
         ServerSection.Map => new MapViewModel(server),
         ServerSection.Addons => new AddonsViewModel(server),
         ServerSection.Mods => new ModsViewModel(server),

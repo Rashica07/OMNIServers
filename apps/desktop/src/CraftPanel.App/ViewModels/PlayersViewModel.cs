@@ -35,6 +35,13 @@ public sealed class PlayersViewModel : ViewModelBase, IDisposable
     public ObservableCollection<PlayerRow> Banned { get; } = [];
     public ObservableCollection<SeenRow> Seen { get; } = [];
     public bool NoSeen => Seen.Count == 0;
+    public bool NoOps => Ops.Count == 0;
+    public bool NoWhitelist => Whitelist.Count == 0;
+    public bool NoBanned => Banned.Count == 0;
+    string _loadError = "";
+    /// <summary>One of the server's player lists can't be read.</summary>
+    public string LoadError { get => _loadError; private set { Set(ref _loadError, value); Raise(nameof(HasLoadError)); } }
+    public bool HasLoadError => _loadError.Length > 0;
     public static string[] Gamemodes { get; } = ["survival", "creative", "adventure", "spectator"];
 
     ServerRecord R => _server.Record;
@@ -85,10 +92,12 @@ public sealed class PlayersViewModel : ViewModelBase, IDisposable
     {
         Online.Clear();
         if (IsRunning) foreach (var n in Runtime.Online()) Online.Add(new PlayerRow(n));
+        LoadError = "";
         Fill(Ops, "ops.json", e => $"level {e["level"]?.GetValue<int>() ?? 4}");
         Fill(Whitelist, "whitelist.json", _ => "");
         Fill(Banned, "banned-players.json", e => e["reason"]?.GetValue<string>() ?? "");
         Raise(nameof(IsRunning)); Raise(nameof(OnlineEmpty)); Raise(nameof(OnlineTitle));
+        Raise(nameof(NoOps)); Raise(nameof(NoWhitelist)); Raise(nameof(NoBanned));
         _ = LoadSeenAsync();
     }
 
@@ -109,7 +118,7 @@ public sealed class PlayersViewModel : ViewModelBase, IDisposable
             foreach (var e in JsonNode.Parse(File.ReadAllText(path))!.AsArray())
                 if (e?["name"]?.GetValue<string>() is { } n) target.Add(new PlayerRow(n, detail(e)));
         }
-        catch { }
+        catch (Exception e) { LoadError = $"{file}: {e.Message}"; }
     }
 
     Task Act(string action, object? p) => p is string who ? ActArg(action, who, null) : Task.CompletedTask;

@@ -15,12 +15,13 @@ public sealed class NetworkViewModel : ViewModelBase
 
     ServerRecord R => _server.Record;
 
-    public NetworkViewModel(ServerItemViewModel server)
+    public NetworkViewModel(ServerItemViewModel server, Action? openSettings = null)
     {
         _server = server;
+        OpenSettingsCommand = new RelayCommand(() => openSettings?.Invoke());
         _tunnel = R.ManualTunnelAddress ?? "";
         _port = R.ServerType.IsOmniHost() ? Core.Adapters.OmniHostAdapter.Port(R.Path) : Properties.Load(R.Path).GetInt("server-port", R.ServerType.IsBedrock() ? 19132 : 25565);
-        CopyCommand = new RelayCommand(o => { if (o is string s && s.Length > 0) { Dialogs.Current.CopyText(s); ToastService.Shared.Show("Copied", s, "copy", "ok", null, 2); } });
+        CopyCommand = new RelayCommand(o => { if (o is string s && s.Length > 0) { Dialogs.Current.CopyText(s); ToastService.Shared.Show("Copied", s, "copy", "ok"); } });
         PublicIpCommand = new AsyncCommand(FetchPublicIpAsync);
         SaveTunnelCommand = new RelayCommand(SaveTunnel);
         UpnpForwardCommand = new AsyncCommand(UpnpForwardAsync, () => !_busy);
@@ -29,11 +30,11 @@ public sealed class NetworkViewModel : ViewModelBase
         FirewallCommand = new AsyncCommand(AddFirewallAsync);
         Share = new ShareCardViewModel(server);
         Ports = new PortRulesViewModel(server);
-        CopyInviteCommand = new RelayCommand(() => { Dialogs.Current.CopyText(InviteText); ToastService.Shared.Show("Invite copied", "Paste it into a message to your friends.", "copy", "ok", null, 3); });
-        CopyNetworkRequestCommand = new RelayCommand(() => { Dialogs.Current.CopyText(NetworkAccessRequest); ToastService.Shared.Show("Request copied", "Give this to whoever manages the network.", "copy", "ok", null, 3); });
+        CopyInviteCommand = new RelayCommand(() => { Dialogs.Current.CopyText(InviteText); ToastService.Shared.Show("Invite copied", "Paste it into a message to your friends.", "copy", "ok"); });
+        CopyNetworkRequestCommand = new RelayCommand(() => { Dialogs.Current.CopyText(NetworkAccessRequest); ToastService.Shared.Show("Request copied", "Give this to whoever manages the network.", "copy", "ok"); });
         TestServerCommand = new AsyncCommand(TestServerAsync);
-        StartTunnelCommand = new AsyncCommand(StartTunnelAsync, () => !TunnelRunning);
-        StopTunnelCommand = new RelayCommand(() => TunnelManager.Shared.Stop(R.Id), () => TunnelRunning);
+        StartTunnelCommand = new AsyncCommand(StartTunnelAsync, () => !TunnelRunning && !TunnelBlocked);
+        StopTunnelCommand = new RelayCommand(() => { TunnelPermission.Shared.StoppedByHand(R.Id); TunnelManager.Shared.Stop(R.Id); }, () => TunnelRunning);
         EnableCrossplayCommand = new AsyncCommand(EnableCrossplayAsync, () => !_xpBusy);
         DisableCrossplayCommand = new AsyncCommand(DisableCrossplayAsync, () => !_xpBusy);
         ForwardBedrockCommand = new AsyncCommand(ForwardBedrockAsync);
@@ -121,17 +122,27 @@ public sealed class NetworkViewModel : ViewModelBase
     public AsyncCommand StartTunnelCommand { get; }
     public RelayCommand StopTunnelCommand { get; }
 
+    /// <summary>Refused twice: the button can't help any more, so the page says where to change it.</summary>
+    public bool TunnelBlocked => !TunnelRunning && TunnelPermission.Shared.Blocked(R.Id);
+    public string TunnelBlockedText => PermissionRules.Blocked;
+    public RelayCommand OpenSettingsCommand { get; }
+
+    /// <summary>Getting the tunnel ready. Not while the question is still on screen.</summary>
+    public bool TunnelBusy { get; private set; }
+
     async Task StartTunnelAsync()
     {
+        if (!await TunnelPermission.Shared.MayOpenAsync(R.Id, R.Name)) { RefreshTunnel(); return; }
+        TunnelBusy = true;
         _tunnelNote = "Getting the tunnel client ready…"; RefreshTunnel();
         var progress = new Progress<ProvisionProgress>(p => { _tunnelNote = p.Pct is { } n ? $"{p.Message} {n}%" : p.Message; RefreshTunnel(); });
-        await TunnelManager.Shared.StartAsync(R.Id, _port, progress);
-        _tunnelNote = ""; RefreshTunnel();
+        try { await TunnelManager.Shared.StartAsync(R.Id, _port, progress); }
+        finally { TunnelBusy = false; _tunnelNote = ""; RefreshTunnel(); }
     }
 
     void RefreshTunnel()
     {
-        foreach (var n in new[] { nameof(TunnelRunning), nameof(TunnelStopped), nameof(TunnelAddress), nameof(TunnelHasAddress), nameof(TunnelOpening), nameof(TunnelError), nameof(HasTunnelError), nameof(Recommended), nameof(RecommendedLabel) }) Raise(n);
+        foreach (var n in new[] { nameof(TunnelRunning), nameof(TunnelStopped), nameof(TunnelBusy), nameof(TunnelAddress), nameof(TunnelHasAddress), nameof(TunnelOpening), nameof(TunnelBlocked), nameof(TunnelError), nameof(HasTunnelError), nameof(Recommended), nameof(RecommendedLabel) }) Raise(n);
         StartTunnelCommand.RaiseCanExecuteChanged(); StopTunnelCommand.RaiseCanExecuteChanged();
     }
 
@@ -150,20 +161,20 @@ public sealed class NetworkViewModel : ViewModelBase
     public int XpPort => _xp.BedrockPort;
     /// <summary>What a Bedrock friend types: your public IP once known, else your network address — never the free tunnel's (it only carries Java).</summary>
     public string XpAddress => BedrockNetwork.BedrockAddress(_publicIp.Contains(':') && !_publicIp.Contains("::") ? _publicIp[.._publicIp.LastIndexOf(':')] : _publicIp, Net.LanIp(), _xp.BedrockPort);
-    public string XpAddressLabel => _publicIp.Length > 0 ? "BEDROCK ADDRESS (PUBLIC)" : "BEDROCK ADDRESS (ON YOUR NETWORK)";
+    public string XpAddressLabel => _publicIp.Length > 0 ? "Bedrock address (public)" : "Bedrock address (on your network)";
     public string XpUdpText => $"Bedrock 26.60 signs in over TCP and plays over UDP on port {_xp.BedrockPort}, so both must be open. {BedrockNetwork.TunnelNote} {BedrockNetwork.TrustPromptNote}";
     public bool XpNeedsUpdate => XpAvailable && _xp.NeedsUpdate;
     public string XpUpdateText => _xp.GeyserBuild is { } b
         ? $"This Geyser (build {b}) is too old for Bedrock 26.60. Update it so Bedrock players can join."
         : "OMNIServers can't tell how old this Geyser is. Bedrock 26.60 needs build 1273 or newer, so update it to be sure.";
-    public string XpUpdateLabel => _xpBusy ? "Updating…" : "Update Geyser";
+    public string XpUpdateLabel => _xpBusy && UpdateGeyserCommand.Running ? "Updating…" : "Update Geyser";
     public bool XpCloneWarning => XpOn && _xp.CloneRemotePort;
     public string XpCloneText => "Geyser is set to share your Java port (clone-remote-port). Bedrock sign-in needs its own TCP port, so Geyser falls back to an outside service and prints the address to use in the server console. Set clone-remote-port to false in Geyser's config for a normal address.";
     public AsyncCommand UpdateGeyserCommand { get; }
     public string XpError { get => _xpError; private set { Set(ref _xpError, value); Raise(nameof(HasXpError)); } }
     public bool HasXpError => _xpError.Length > 0;
     public bool XpBusy { get => _xpBusy; private set { if (Set(ref _xpBusy, value)) { EnableCrossplayCommand.RaiseCanExecuteChanged(); DisableCrossplayCommand.RaiseCanExecuteChanged(); } } }
-    public string XpEnableLabel => _xpBusy ? "Installing…" : "Turn on cross-play";
+    public string XpEnableLabel => _xpBusy && EnableCrossplayCommand.Running ? "Installing…" : "Turn on cross-play";
     public bool XpNeedsRestart => XpOn && _server.IsRunning;
     public AsyncCommand EnableCrossplayCommand { get; }
     public AsyncCommand DisableCrossplayCommand { get; }
@@ -235,11 +246,28 @@ public sealed class NetworkViewModel : ViewModelBase
         finally { XpBusy = false; RefreshCrossplay(); }
     }
 
+    // ---- the router --------------------------------------------------------------------------
+
+    /// <summary>The router calls. Tests give their own: none of them may reach a real router.</summary>
+    public static Func<IReadOnlyList<PortRule>, string, Task<string>> ForwardPorts { get; set; } = (rules, description) => UPnP.ForwardRulesAsync(rules, description);
+    public static Func<IReadOnlyList<PortRule>, Task> RemovePorts { get; set; } = rules => UPnP.RemoveRulesAsync(rules);
+    public static Func<IReadOnlyList<PortRule>, Task<(bool Available, bool Mapped)>> PortStatus { get; set; } = rules => UPnP.StatusRulesAsync(rules);
+
+    /// <summary>True when this port may be opened: it was allowed before, or is allowed now. Asks only here, on a press.</summary>
+    static async Task<bool> MayOpenAsync(int port)
+    {
+        if (PortPermission.Allowed(AppServices.Settings, port)) return true;
+        if (!await Dialogs.Current.AskPortAsync(port)) return false;
+        PortPermission.Allow(AppServices.Settings, port);
+        return true;
+    }
+
     async Task ForwardBedrockAsync()
     {
+        if (!await MayOpenAsync(_xp.BedrockPort)) return;
         try
         {
-            var addr = await UPnP.ForwardRulesAsync(BedrockNetwork.GeyserRules(_xp.BedrockPort), $"OMNIServers Bedrock (Geyser) {R.Name}");
+            var addr = await ForwardPorts(BedrockNetwork.GeyserRules(_xp.BedrockPort), $"OMNIServers Bedrock (Geyser) {R.Name}");
             XpError = ""; PublicIp = addr.Split(':')[0]; RefreshCrossplay();
             ToastService.Shared.Show("TCP and UDP forwarded", BedrockNetwork.BedrockAddress(PublicIp, null, _xp.BedrockPort), "check-circle", "ok");
         }
@@ -276,15 +304,16 @@ public sealed class NetworkViewModel : ViewModelBase
         R.ManualTunnelAddress = string.IsNullOrWhiteSpace(Tunnel) ? null : Tunnel.Trim();
         AppServices.Store.Update(R);
         Raise(nameof(Recommended)); Raise(nameof(RecommendedLabel));
-        ToastService.Shared.Show("Address saved", "", "check-circle", "ok", null, 2);
+        ToastService.Shared.Show("Address saved", "", "check-circle", "ok");
     }
 
     async Task UpnpForwardAsync()
     {
+        if (!await MayOpenAsync(_port)) return;
         _busy = true; UpnpStatus = "Asking your router…";
         try
         {
-            var addr = await UPnP.ForwardRulesAsync(ForwardRules, $"OMNIServers {R.Name}");
+            var addr = await ForwardPorts(ForwardRules, $"OMNIServers {R.Name}");
             UpnpStatus = $"{BedrockNetwork.Describe(ForwardRules)} forwarded — friends can join at {BedrockNetwork.BedrockAddress(addr.Split(':')[0], null, _port)}";
             PublicIp = addr.Split(':')[0];
         }
@@ -295,7 +324,7 @@ public sealed class NetworkViewModel : ViewModelBase
     async Task UpnpRemoveAsync()
     {
         _busy = true;
-        try { await UPnP.RemoveRulesAsync(ForwardRules); UpnpStatus = "The port forward was removed."; }
+        try { await RemovePorts(ForwardRules); UpnpStatus = "The port forward was removed."; }
         catch (Exception e) { UpnpStatus = e.Message; }
         finally { _busy = false; Raise(nameof(Recommended)); Raise(nameof(RecommendedLabel)); }
     }
@@ -305,7 +334,9 @@ public sealed class NetworkViewModel : ViewModelBase
         _busy = true; UpnpStatus = "Checking…";
         try
         {
-            var (available, mapped) = await UPnP.StatusRulesAsync(ForwardRules);
+            var (available, mapped) = await PortStatus(ForwardRules);
+            // already open on the router: it was agreed to
+            if (mapped) PortPermission.Allow(AppServices.Settings, _port);
             UpnpStatus = !available ? "No UPnP router was found on this network." : mapped ? $"{BedrockNetwork.Describe(ForwardRules)} forwarded." : $"Your router supports UPnP but {BedrockNetwork.Describe(ForwardRules)} isn't forwarded yet.";
         }
         finally { _busy = false; }

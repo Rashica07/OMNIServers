@@ -4,7 +4,7 @@ namespace CraftPanel.Core.Help;
 public static class HelpPages
 {
     public const string Overview = "overview";
-    public const string SettingsGeneral = "settings.general", SettingsAccount = "settings.account",
+    public const string SettingsGeneral = "settings.general", SettingsPrivacy = "settings.privacy", SettingsAccount = "settings.account", SettingsUpdates = "settings.updates",
         SettingsJava = "settings.java", SettingsBackups = "settings.backups", SettingsDiagnostics = "settings.diagnostics", SettingsAbout = "settings.about";
     public const string ServerPerformance = "server.performance", ServerConsole = "server.console", ServerChat = "server.chat", ServerNetwork = "server.network", ServerPlayers = "server.players",
         ServerMap = "server.map", ServerSettings = "server.settings", ServerAddons = "server.addons", ServerMods = "server.mods",
@@ -15,7 +15,7 @@ public static class HelpPages
     public static readonly IReadOnlyDictionary<string, string> All = new Dictionary<string, string>
     {
         [Overview] = "Overview",
-        [SettingsGeneral] = "Settings — General", [SettingsAccount] = "Settings — Account", [SettingsJava] = "Settings — Java",
+        [SettingsGeneral] = "Settings — General", [SettingsPrivacy] = "Settings — Privacy", [SettingsAccount] = "Settings — Account", [SettingsUpdates] = "Settings — Updates", [SettingsJava] = "Settings — Java",
         [SettingsBackups] = "Settings — Backups", [SettingsDiagnostics] = "Settings — Diagnostics", [SettingsAbout] = "Settings — About",
         [ServerPerformance] = "Performance", [ServerConsole] = "Console", [ServerChat] = "Chat", [ServerNetwork] = "Network", [ServerPlayers] = "Players", [ServerMap] = "Map", [ServerSettings] = "Server settings",
         [ServerAddons] = "Add-ons", [ServerMods] = "Mods", [ServerWorlds] = "Worlds", [ServerBackups] = "Backups", [ServerFiles] = "Files",

@@ -6,7 +6,7 @@ namespace CraftPanel.Tests;
 public class HelpTests
 {
     static readonly string[] Sections = ["Console", "Chat", "Network", "Players", "Map", "Settings", "Addons", "Mods", "Worlds", "Backups", "Files"];
-    static readonly string[] SettingsTabs = ["General", "Account", "Java", "Backups", "Diagnostics", "About"];
+    static readonly string[] SettingsTabs = ["General", "Privacy", "Account", "Updates", "Java", "Backups", "Diagnostics", "About"];
 
     [Fact]
     public void EveryPageOfTheAppHasAtLeastOneTopic()

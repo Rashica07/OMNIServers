@@ -24,12 +24,14 @@ public partial class App : Application
         AppServices.Init();
         CrashLog.Install();
         ClickShake.Install();
-        var pal = Palette.ByName(AppServices.Settings.Theme);
-        pal.Apply(this);
+        Palette.ApplyChosen(this, AppServices.Settings);
+        if (PlatformSettings is { } platform) platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(() => Palette.ApplyChosen(this, AppServices.Settings));   // high contrast switched on or off
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _desktop = desktop;
+            // only the real app moves: the tests have no desktop, so their pictures never show a screen halfway
+            Controls.Movement.Install();
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desktop.ShutdownRequested += OnShutdownRequested;
             _ = SafeStartAsync();
@@ -133,23 +135,10 @@ public partial class App : Application
 
     enum CloseChoice { Cancel, Minimize, Quit }
 
-    async Task<CloseChoice> AskCloseAsync(int running)
-    {
-        var result = CloseChoice.Cancel;
-        var win = new Window { Title = "OMNIServers", SizeToContent = SizeToContent.WidthAndHeight, MinWidth = 420, MaxWidth = 520, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(22) };
-        body.Children.Add(new TextBlock { Text = running == 1 ? "A server is still running" : $"{running} servers are still running", Classes = { "h2" } });
-        body.Children.Add(new TextBlock { Text = "Quitting stops them safely (the world is saved first). Or keep OMNIServers open, minimised, so they keep running.", Classes = { "dim" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
-        Button Make(string text, string cls, CloseChoice c) { var b = new Button { Content = text }; b.Classes.Add(cls); b.Click += (_, _) => { result = c; win.Close(); }; return b; }
-        row.Children.Add(Make("Cancel", "ghost", CloseChoice.Cancel));
-        row.Children.Add(Make("Minimise", "ghost", CloseChoice.Minimize));
-        row.Children.Add(Make("Stop servers and quit", "primary", CloseChoice.Quit));
-        body.Children.Add(row);
-        win.Content = body;
-        await win.ShowDialog(_main!);
-        return result;
-    }
+    static async Task<CloseChoice> AskCloseAsync(int running) =>
+        await Dialogs.Current.ChooseAsync(running == 1 ? "A server is still running" : $"{running} servers are still running",
+            "Quitting stops them safely (the world is saved first). Or keep OMNIServers open, minimised, so they keep running.",
+            "Stop servers and quit", "Minimise", "Cancel") switch { 0 => CloseChoice.Quit, 1 => CloseChoice.Minimize, _ => CloseChoice.Cancel };
 
     void RequestQuit()
     {

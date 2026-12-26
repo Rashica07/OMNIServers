@@ -46,13 +46,20 @@ public partial class ConsoleView : UserControl
 
     IBrush Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out var r) && r is IBrush b ? b : Brushes.Gray;
 
-    IBrush ForLine(LogLine l)
+    /// <summary>The time and thread faint, the message plain; warnings and errors in their colour from end to end.</summary>
+    Inline Line(LogLine l)
     {
-        if (l.Stream == LogStream.System) return l.Text.StartsWith("> ") ? Brush("Cp.AccentSoft") : Brush("Cp.InkFaint");
-        if (l.Stream == LogStream.Stderr || l.Text.Contains("/ERROR]") || l.Text.Contains(" ERROR]")) return Brush("Cp.BadSoft");
-        if (l.Text.Contains("/WARN]") || l.Text.Contains(" WARN]")) return Brush("Cp.WarnSoft");
-        return Brush("Cp.InkDim");
+        var severity = ConsoleLines.Severity(l.Text, l.Stream);
+        if (severity == ConsoleSeverity.System) return new Run(l.Text + "\n") { Foreground = Brush("Cp.ConsoleAccent"), FontStyle = FontStyle.Italic };
+        var colour = Brush(severity switch { ConsoleSeverity.Error => "Cp.ConsoleBad", ConsoleSeverity.Warn => "Cp.ConsoleWarn", _ => "Cp.ConsoleInk" });
+        var (prefix, message) = ConsoleLines.Split(l.Text);
+        var span = new Span();
+        if (prefix.Length > 0) span.Inlines.Add(new Run(prefix) { Foreground = severity == ConsoleSeverity.Info ? Brush("Cp.ConsoleFaint") : colour });
+        span.Inlines.Add(new Run(message + "\n") { Foreground = colour });
+        return span;
     }
+
+    void ShowEmpty(string? why) { Empty.IsVisible = why is not null; EmptyText.Text = why; }
 
     void Rebuild()
     {
@@ -60,17 +67,19 @@ public partial class ConsoleView : UserControl
         Output.Inlines?.Clear();
         if (_vm.LogMode)
         {
+            ShowEmpty(null);
             var lines = _vm.LogText.Split('\n');
-            var color = Brush("Cp.InkDim");
+            var color = Brush("Cp.ConsoleDim");
             foreach (var line in lines.TakeLast(2500).Where(l => _vm.Filter.Length == 0 || l.Contains(_vm.Filter, StringComparison.OrdinalIgnoreCase)))
                 Output.Inlines!.Add(new Run(line.TrimEnd('\r') + "\n") { Foreground = color });
-            if (_vm.LogText.Length == 0) Output.Inlines!.Add(new Run("(the log file is empty or doesn't exist yet)") { Foreground = Brush("Cp.InkFaint") });
+            if (_vm.LogText.Length == 0) Output.Inlines!.Add(new Run("(the log file is empty or doesn't exist yet)") { Foreground = Brush("Cp.ConsoleFaint") });
         }
         else
         {
             var lines = _vm.Visible().ToList();
-            foreach (var l in lines) Output.Inlines!.Add(new Run(l.Text + "\n") { Foreground = ForLine(l) });
-            if (lines.Count == 0) Output.Inlines!.Add(new Run(_vm.IsRunning ? "Waiting for output…" : "The server isn't running. Press Start to launch it.") { Foreground = Brush("Cp.InkFaint") });
+            foreach (var l in lines) Output.Inlines!.Add(Line(l));
+            // The same words as the Mac app.
+            ShowEmpty(lines.Count > 0 ? null : _vm.Filter.Length > 0 ? "No lines match that filter." : _vm.IsRunning ? "Waiting for the server to say something…" : "Start the server and its output shows up here.");
         }
         if (_follow) ScrollToEnd();
     }
@@ -78,8 +87,8 @@ public partial class ConsoleView : UserControl
     void Append(LogLine l)
     {
         var inlines = Output.Inlines!;
-        if (inlines.Count == 1 && inlines[0] is Run { Text: { } t } && (t.StartsWith("Waiting for output") || t.StartsWith("The server isn't running"))) inlines.Clear();
-        inlines.Add(new Run(l.Text + "\n") { Foreground = ForLine(l) });
+        ShowEmpty(null);
+        inlines.Add(Line(l));
         if (inlines.Count > MaxRuns) inlines.RemoveRange(0, inlines.Count - MaxRuns);
         if (_follow) ScrollToEnd();
     }

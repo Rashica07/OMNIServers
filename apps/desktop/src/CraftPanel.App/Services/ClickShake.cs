@@ -1,11 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CraftPanel.Core.Performance;
 
 namespace CraftPanel.App.Services;
 
-/// <summary>A very slight, slow whoosh to the left and back on any button when it is clicked. Installed once at startup.</summary>
+/// <summary>A very slight, slow swell on any button when it is clicked, like <c>WhooshEffect</c> in the Mac app. Installed once at startup.</summary>
 public static class ClickShake
 {
     public static void Install() =>
@@ -27,15 +30,18 @@ public static class ClickShake
         return f;
     }
 
-    static void Run(Control c)
+    /// <summary>The swell is on the inside of the button: its own movement (hover up, press down) belongs to Styles/Controls.axaml.</summary>
+    static void Run(Button b)
     {
-        if (c.Tag is "noshake") return;
+        if (b.Tag is "noshake" || LightMode.Current.Active) return;
+        if (b.GetVisualDescendants().OfType<ContentPresenter>().FirstOrDefault(p => p.Name == "PART_ContentPresenter") is not { } c) return;
         var frames = Frames();
         var i = 0;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         timer.Tick += (_, _) =>
         {
-            if (i >= frames.Count) { timer.Stop(); c.RenderTransform = null; return; }
+            // ClearValue and not null: a null would stay as a value of its own and block every later style.
+            if (i >= frames.Count) { timer.Stop(); c.ClearValue(Visual.RenderTransformProperty); return; }
             var k = frames[i++]; c.RenderTransform = new ScaleTransform(k, k);
         };
         timer.Start();

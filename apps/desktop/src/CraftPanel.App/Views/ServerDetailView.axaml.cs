@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Data;
+using CraftPanel.App.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using CraftPanel.App.Services;
@@ -13,10 +15,37 @@ public partial class ServerDetailView : UserControl
     {
         InitializeComponent();
         // Drop a world folder or .zip anywhere on a server's page to add it as a world.
+        SizeChanged += (_, e) => { if (DataContext is ServerDetailViewModel d) d.Width = e.NewSize.Width; };
+        DataContextChanged += (_, _) => Attach();
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
     }
+
+    ServerDetailViewModel? _vm;
+
+    /// <summary>One row for each page. They are made once; only what is chosen and whether there is room for names change.</summary>
+    void Attach()
+    {
+        if (_vm is not null) _vm.PropertyChanged -= OnChange;
+        _vm = DataContext as ServerDetailViewModel;
+        Pages.Children.Clear();
+        if (_vm is null) return;
+        _vm.PropertyChanged += OnChange;
+        if (Bounds.Width > 0) _vm.Width = Bounds.Width;
+        foreach (var tab in _vm.Tabs)
+        {
+            var row = new SideRow { Text = tab.Label, Icon = tab.Icon, Command = tab.SelectCommand, DataContext = tab, Classes = { "page" } };
+            row.Bind(SideRow.OnProperty, new Binding(nameof(SectionTab.IsActive)));
+            ToolTip.SetTip(row, tab.Label);
+            Pages.Children.Add(row);
+        }
+        Names();
+    }
+
+    void OnChange(object? s, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(ServerDetailViewModel.RailNames)) Names(); }
+
+    void Names() { foreach (var row in Pages.Children.OfType<SideRow>()) row.Classes.Set("rail", _vm is { RailNames: false }); }
 
     static List<string> Paths(DragEventArgs e) =>
         (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).Where(p => p is not null).Cast<string>().ToList();

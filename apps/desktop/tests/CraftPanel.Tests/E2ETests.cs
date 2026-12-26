@@ -30,7 +30,7 @@ public class E2ETests
 
             // 2. Fabric 26.2 server: download launcher, EULA, first boot generates server.properties.
             var dir = Path.Combine(t.Path, "srv");
-            var created = await Provisioner.CreateAsync(new CreateSpec(Loader.Fabric, "26.2", null, dir, "E2E", 2048, "java"), progress);
+            var created = await Provisioner.CreateAsync(new CreateSpec(Loader.Fabric, "26.2", null, dir, "E2E", 2048, "java"), eulaAccepted: true, progress);     // CP_E2E is only set by somebody who accepts it
             Assert.Equal(java.Path, created.JavaPath);   // "java" resolved to the managed runtime
             Assert.True(File.Exists(Path.Combine(dir, "server.properties")));
             Provisioner.ApplyStartingSettings(dir, false, Provisioner.PickFreePort(new HashSet<int>()), null, "survival", "easy", "CraftPanel E2E", 5);

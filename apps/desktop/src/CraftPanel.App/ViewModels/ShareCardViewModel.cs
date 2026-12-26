@@ -16,7 +16,7 @@ public sealed class ShareCardViewModel : ViewModelBase
         _server = server;
         ShareCommand = new RelayCommand(Share);
         StopSharingCommand = new AsyncCommand(StopSharingAsync);
-        CopyCodeCommand = new RelayCommand(() => { if (Code.Length > 0) { Dialogs.Current.CopyText(Code); ToastService.Shared.Show("Code copied", Code, "copy", "ok", null, 2); } });
+        CopyCodeCommand = new RelayCommand(() => { if (Code.Length > 0) { Dialogs.Current.CopyText(Code); ToastService.Shared.Show("Code copied", Code, "copy", "ok"); } });
         RefreshCommand = new RelayCommand(Refresh);
         server.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ServerItemViewModel.IsRunning)) Ui.Post(Refresh); };
         Refresh();
@@ -57,7 +57,7 @@ public sealed class ShareCardViewModel : ViewModelBase
 
     async Task StopSharingAsync()
     {
-        if (!await Dialogs.Current.ConfirmAsync("Stop sharing this server?", "The server stays exactly where it is; OMNIServers just stops taking turns with other PCs.", "Stop sharing", true)) return;
+        if (!await Dialogs.Current.ConfirmAsync("Stop sharing this server?", "The server stays exactly where it is; OMNIServers just stops taking turns with other PCs.", "Stop sharing", true, "users")) return;
         try { ShareLease.Unshare(R.Path, ShareLease.ThisDeviceId); Error = ""; }
         catch (Exception e) { Error = e.Message; }
         Refresh();

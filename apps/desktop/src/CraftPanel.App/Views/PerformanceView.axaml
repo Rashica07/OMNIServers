@@ -5,55 +5,53 @@
              x:Class="CraftPanel.App.Views.PerformanceView"
              x:DataType="vm:PerformanceViewModel">
   <ScrollViewer>
-    <StackPanel Margin="24,20" Spacing="16" MaxWidth="980" HorizontalAlignment="Stretch">
-      <TextBlock Text="Server performance" Classes="h2" />
-
-      <UniformGrid Columns="3">
-        <Border Classes="card" Margin="0,0,8,0">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="CPU usage" Classes="label" /><c:Icon Grid.Column="1" Kind="cpu" Foreground="{DynamicResource Cp.InkDim}" /></Grid>
-            <TextBlock Text="{Binding CpuText}" Classes="h1" />
-            <ProgressBar Value="{Binding CpuBar}" Minimum="0" Maximum="100" Height="4" />
+    <StackPanel Classes="page wide">
+      <!-- the Overview's tiles. Narrower than 200 each they stand 2 and 1, so the memory line always has room.
+           With nothing to measure the bars are unseen, like the Mac's, and keep their room -->
+      <c:Block Least="200" Most="3">
+        <Border Classes="stat">
+          <StackPanel Spacing="4">
+            <TextBlock Text="CPU" Classes="label section" />
+            <TextBlock Text="{Binding CpuText}" Classes="big" />
+            <ProgressBar Name="CpuMeter" Value="{Binding CpuBar}" Minimum="0" Maximum="100" MinWidth="0" Opacity="{Binding BarOpacity}" />
           </StackPanel>
         </Border>
-        <Border Classes="card" Margin="4,0">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Memory" Classes="label" /><c:Icon Grid.Column="1" Kind="database" Foreground="{DynamicResource Cp.InkDim}" /></Grid>
-            <TextBlock Text="{Binding RamText}" Classes="h1" />
-            <ProgressBar Value="{Binding RamBar}" Minimum="0" Maximum="100" Height="4" />
+        <Border Classes="stat">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Memory" Classes="label section" />
+            <TextBlock Text="{Binding RamText}" Classes="big" TextWrapping="Wrap" />
+            <ProgressBar Name="RamMeter" Value="{Binding RamBar}" Minimum="0" Maximum="100" MinWidth="0" Opacity="{Binding BarOpacity}" />
           </StackPanel>
         </Border>
-        <Border Classes="card" Margin="8,0,0,0">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Uptime" Classes="label" /><c:Icon Grid.Column="1" Kind="clock" Foreground="{DynamicResource Cp.InkDim}" /></Grid>
-            <TextBlock Text="{Binding Uptime}" Classes="h1" />
-            <StackPanel Orientation="Horizontal" Spacing="6" Height="4" />
+        <Border Classes="stat">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Uptime" Classes="label section" />
+            <TextBlock Text="{Binding Uptime}" Classes="big" />
           </StackPanel>
         </Border>
-      </UniformGrid>
+      </c:Block>
 
       <Border Classes="card" Padding="18">
         <StackPanel Spacing="14">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-              <TextBlock Text="Performance graph" Classes="h3" />
-              <StackPanel Orientation="Horizontal" Spacing="6"><Border Width="10" Height="3" CornerRadius="2" Background="{DynamicResource Cp.Accent}" VerticalAlignment="Center" /><TextBlock Text="CPU" Classes="faint small" /></StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="6"><Border Width="10" Height="3" CornerRadius="2" Background="{DynamicResource Cp.Warn}" VerticalAlignment="Center" /><TextBlock Text="Memory" Classes="faint small" /></StackPanel>
-            </StackPanel>
-            <Border Grid.Column="1" Background="{DynamicResource Cp.Surface2}" BorderBrush="{DynamicResource Cp.LineSoft}" BorderThickness="1" CornerRadius="7" Padding="3">
-              <ItemsControl ItemsSource="{Binding Ranges}">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <!-- the title and the ranges as on the Mac; what the two lines are stands on its own row, so it never runs into the buttons -->
+          <Grid Name="UsageHead" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <TextBlock Text="Usage" Classes="body" FontWeight="Medium" VerticalAlignment="Center" />
+            <ItemsControl Name="Ranges" Grid.Column="1" Width="260" HorizontalAlignment="Right" ItemsSource="{Binding Ranges}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><c:SegmentRow /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:RangeChip">
-                    <RadioButton Classes="seg" GroupName="perfRange" MinWidth="40" IsChecked="{Binding IsActive, Mode=OneWay}" Command="{Binding SelectCommand}" Content="{Binding Label}" />
+                    <RadioButton Classes="seg short" GroupName="perfRange" IsChecked="{Binding IsActive, Mode=OneWay}" Command="{Binding SelectCommand}" Content="{Binding Label}" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-            </Border>
           </Grid>
+          <StackPanel Name="Legend" Orientation="Horizontal" Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="6"><Border Width="10" Height="3" CornerRadius="2" Background="{DynamicResource Cp.Chart}" VerticalAlignment="Center" /><TextBlock Text="CPU" Classes="faint small" /></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6"><Border Width="10" Height="3" CornerRadius="2" Background="{DynamicResource Cp.Accent}" VerticalAlignment="Center" /><TextBlock Text="Memory" Classes="faint small" /></StackPanel>
+          </StackPanel>
           <Grid Height="260">
-            <c:LineChart Values="{Binding Cpu}" Values2="{Binding Ram}" Stroke="{DynamicResource Cp.Accent}" Stroke2="{DynamicResource Cp.Warn}" Grid="{DynamicResource Cp.Line}" IsVisible="{Binding HasData}" />
-            <c:EmptyState Icon="activity" Title="No data yet" Message="{Binding EmptyText}" IsVisible="{Binding NoData}" />
+            <c:LineChart Values="{Binding Cpu}" Values2="{Binding Ram}" Stroke="{DynamicResource Cp.Chart}" Stroke2="{DynamicResource Cp.Accent}" Grid="{DynamicResource Cp.Line}" IsVisible="{Binding HasData}" />
+            <c:EmptyState Compact="True" Icon="activity" Title="No data yet" Message="{Binding EmptyText}" IsVisible="{Binding NoData}" />
           </Grid>
           <TextBlock Text="{Binding PeakText}" Classes="faint small" />
         </StackPanel>

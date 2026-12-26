@@ -41,36 +41,10 @@ public sealed class ServerSettingsViewModel : ViewModelBase
         SaveRawCommand = new RelayCommand(SaveRaw);
         RemoveCommand = new AsyncCommand(RemoveAsync);
         DeleteFilesCommand = new AsyncCommand(DeleteFilesAsync);
-        AcceptEulaCommand = new AsyncCommand(async () => { await File.WriteAllTextAsync(Path.Combine(R.Path, "eula.txt"), "# Accepted via OMNIServers — https://aka.ms/MinecraftEULA\neula=true\n"); ToastService.Shared.Show("EULA accepted", "", "check-circle", "ok"); });
         server.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ServerItemViewModel.IsRunning)) { Raise(nameof(Locked)); Raise(nameof(LockedNote)); Raise(nameof(CanEdit)); } };
-        MoveToOmniHostCommand = new AsyncCommand(MoveToOmniHostAsync, () => !Locked);
+        MoveToOmniHostCommand = new AsyncCommand(() => ServerActions.MoveToOmniHostAsync(R), () => !Locked);
         RefreshRcon();
         _ = RefreshJavaAsync();
-    }
-
-    /// <summary>Copies this Java server onto OMNIHost as a new server. The Java server is never touched.</summary>
-    async Task MoveToOmniHostAsync()
-    {
-        OmniHostTransfer.Plan plan;
-        try { plan = OmniHostTransfer.MakePlan(R.Path, R.Name); }
-        catch (OmniHostTransfer.TransferException e) { ToastService.Shared.Error(e.Message); return; }
-        var msg = $"A copy of \"{R.Name}\" ({OmniHostTransfer.Format(plan.WorldBytes)} world, {plan.PlayerCount} player(s) with inventories, settings and lists) becomes a new OMNIHost server. " +
-                  $"{OmniHostTransfer.LeftBehindSummary(plan)}\n\nThe Java server is not changed and stays as your backup. Both use the same port, so run one at a time. " +
-                  $"The world is converted to OMNIHost's format (one way). It needs about {OmniHostTransfer.Format(OmniHostTransfer.RequiredFreeBytes(plan))} free.";
-        if (!await Dialogs.Current.ConfirmAsync($"Move {R.Name} to OMNIHost?", msg, "Move to OMNIHost")) return;
-        var parent = Path.GetDirectoryName(R.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? R.Path;
-        var dest = Path.Combine(parent, Path.GetFileName(R.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) + " (OMNIHost)");
-        for (var i = 2; Directory.Exists(dest); i++) dest = Path.Combine(parent, Path.GetFileName(R.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) + $" (OMNIHost {i})");
-        try
-        {
-            ToastService.Shared.Show("Moving to OMNIHost", "Downloading the engine if needed, then copying the world…", "zap", "info", null, 6);
-            var engine = await PumpkinEngine.EnsureInstalledAsync();
-            await OmniHostTransfer.PerformAsync(plan, dest);
-            var rec = new ServerRecord { Name = R.Name + " (OMNIHost)", Path = dest, ServerType = ServerType.OmniHost, LaunchTarget = engine, McVersion = PumpkinEngine.MinecraftVersion, JavaPath = "", RamMB = R.RamMB };
-            AppServices.Store.Add(rec);
-            ToastService.Shared.Show("Moved to OMNIHost", "Find it in your server list. A note about what stayed behind is in its folder.", "check-circle", "ok", null, 8);
-        }
-        catch (Exception e) { ToastService.Shared.Error(e.Message); }
     }
 
     public bool Locked => _server.IsRunning;
@@ -118,6 +92,13 @@ public sealed class ServerSettingsViewModel : ViewModelBase
     public string SnapshotSummary => $"A snapshot of the world every {_snapMins:0} min while the server runs. Keeps all from the last {_snapRecent:0} h, then one a day for {_snapDaily:0} days.";
     public bool DailyRestartOn { get => _dailyOn; set => Edit(ref _dailyOn, value, nameof(DailyRestartOn)); }
     public string DailyRestartAt { get => _dailyAt; set => Edit(ref _dailyAt, value, nameof(DailyRestartAt)); }
+    string _lastTime = "04:00";
+    /// <summary>The field was left: what reads as a time is written out in full, anything else goes back to what was there.</summary>
+    public void FinishDailyRestartAt()
+    {
+        if (ScheduleTime.Read(_dailyAt) is { } time) _lastTime = time;
+        DailyRestartAt = _lastTime;
+    }
     public bool BackupOnStop { get => _backupOnStop; set => Edit(ref _backupOnStop, value, nameof(BackupOnStop)); }
     string _onStart = "";
     /// <summary>One command per line, sent each time the server finishes starting.</summary>
@@ -127,7 +108,7 @@ public sealed class ServerSettingsViewModel : ViewModelBase
     void LoadSchedule()
     {
         var c = R.Schedule;
-        _restartOnCrash = c.RestartOnCrash; _maxCrash = c.MaxCrashRestarts; _dailyOn = c.DailyRestart is not null; _dailyAt = c.DailyRestart ?? "04:00";
+        _restartOnCrash = c.RestartOnCrash; _maxCrash = c.MaxCrashRestarts; _dailyOn = c.DailyRestart is not null; _dailyAt = c.DailyRestart ?? "04:00"; _lastTime = _dailyAt;
         _onStart = string.Join("\n", c.OnStartCommands); _backupOnStop = c.BackupOnStop; _autoStart = c.AutoStartWithApp;
         _snapOn = c.SnapshotIntervalMins is > 0; _snapMins = c.SnapshotIntervalMins ?? 15; _snapRecent = c.SnapshotRecentHours; _snapDaily = c.SnapshotDailyDays;
     }
@@ -176,7 +157,6 @@ public sealed class ServerSettingsViewModel : ViewModelBase
     public RelayCommand SaveRawCommand { get; }
     public AsyncCommand RemoveCommand { get; }
     public AsyncCommand DeleteFilesCommand { get; }
-    public AsyncCommand AcceptEulaCommand { get; }
 
     // ---- server.properties ---------------------------------------------------------------
 
@@ -228,13 +208,14 @@ public sealed class ServerSettingsViewModel : ViewModelBase
         R.JavaPath = string.IsNullOrWhiteSpace(JavaPath) ? "java" : JavaPath.Trim();
         R.JvmArgs = string.IsNullOrWhiteSpace(JvmArgs) ? null : JvmArgs.Trim();
         R.RamMB = (uint)RamMB;
-        if (DailyRestartOn && !TimeOnly.TryParse(DailyRestartAt, out _)) { ToastService.Shared.Error("Enter the daily restart time like 04:00."); return; }
+        var restartAt = ScheduleTime.Read(DailyRestartAt);
+        if (DailyRestartOn && restartAt is null) { ToastService.Shared.Error("Enter the daily restart time like 04:00."); return; }
         R.Schedule.RestartOnCrash = RestartOnCrash; R.Schedule.MaxCrashRestarts = (int)MaxCrashRestarts; R.Schedule.BackupOnStop = BackupOnStop;
         R.Schedule.OnStartCommands = OnStartText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.TrimStart('/')).ToList();
         R.Schedule.AutoStartWithApp = AutoStartWithApp;
         R.Schedule.SnapshotIntervalMins = SnapshotsOn ? Math.Max(5, (int)SnapshotMins) : null;
         R.Schedule.SnapshotKeepRecentHours = (int)SnapshotRecentHours; R.Schedule.SnapshotKeepDailyDays = (int)SnapshotDailyDays;
-        R.Schedule.DailyRestart = DailyRestartOn ? TimeOnly.Parse(DailyRestartAt).ToString("HH:mm") : null;
+        R.Schedule.DailyRestart = DailyRestartOn ? restartAt : null;
         if (HasProperties)
         {
             var p = Properties.Load(R.Path);

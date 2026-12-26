@@ -4,9 +4,9 @@
              xmlns:c="using:CraftPanel.App.Controls"
              x:Class="CraftPanel.App.Views.ChatView"
              x:DataType="vm:ChatViewModel">
-  <Grid RowDefinitions="Auto,Auto,*,Auto">
+  <Grid RowDefinitions="Auto,*,Auto">
     <!-- who's online -->
-    <Border Grid.Row="0" Classes="panel" Padding="16,10">
+    <Border Grid.Row="0" Padding="16,14,16,10" MinHeight="64">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <c:ToneDot Tone="{Binding IsRunning, Converter={x:Static vm:Tones.RunningTone}}" />
@@ -19,7 +19,7 @@
               <DataTemplate x:DataType="vm:OnlinePlayer">
                 <Border Background="{DynamicResource Cp.Surface3}" CornerRadius="99" Padding="3,3,10,3">
                   <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Border Width="18" Height="18" CornerRadius="5" Background="{Binding Avatar}"><TextBlock Text="{Binding Initial}" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                    <Border Width="18" Height="18" CornerRadius="5" Background="{Binding Avatar}"><TextBlock Text="{Binding Initial}" Classes="initial tiny" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
                     <TextBlock Text="{Binding Name}" Classes="dim small" VerticalAlignment="Center" />
                   </StackPanel>
                 </Border>
@@ -29,11 +29,10 @@
         </ScrollViewer>
       </Grid>
     </Border>
-    <Border Grid.Row="1" Classes="rule" />
-
     <!-- messages -->
-    <Grid Grid.Row="2" Background="{DynamicResource Cp.Console}">
-      <c:EmptyState Icon="message-circle" Title="No chat yet" Message="Messages, joins and advancements from this server show up here live." IsVisible="{Binding IsEmpty}" />
+    <Border Grid.Row="1" Classes="well" Margin="16,0" MinHeight="120">
+    <Grid Classes="console">
+      <c:EmptyState Margin="24" Icon="message-circle" Title="No chat yet" Message="Messages, joins and advancements from this server show up here live." IsVisible="{Binding IsEmpty}" />
       <ScrollViewer Name="Scroller">
         <ItemsControl ItemsSource="{Binding Messages}" Margin="16,10">
           <ItemsControl.ItemTemplate>
@@ -42,45 +41,44 @@
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,6" IsVisible="{Binding IsMessage}">
                   <Border Width="26" Height="26" CornerRadius="7" Background="{Binding Avatar}" VerticalAlignment="Top">
                     <Panel>
-                      <TextBlock Text="{Binding Initial}" FontSize="12" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsBroadcast}" />
-                      <c:Icon Kind="zap" Width="14" Height="14" Foreground="{DynamicResource Cp.Warn}" IsVisible="{Binding IsBroadcast}" />
+                      <TextBlock Text="{Binding Initial}" Classes="initial small" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsBroadcast}" />
+                      <c:Icon Kind="zap" Width="14" Height="14" Foreground="{DynamicResource Cp.ConsoleWarn}" IsVisible="{Binding IsBroadcast}" />
                     </Panel>
                   </Border>
                   <StackPanel Grid.Column="1" Spacing="1">
                     <StackPanel Orientation="Horizontal" Spacing="7">
-                      <TextBlock Text="{Binding Who}" FontWeight="SemiBold" Classes.accent="{Binding IsMine}" />
-                      <TextBlock Text="you" Classes="ghost tiny" IsVisible="{Binding IsMine}" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Time}" Classes="ghost tiny" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Who}" FontWeight="SemiBold" Classes.accent="{Binding IsMine}" Classes.chatname="True" />
+                      <TextBlock Text="you" Classes="cfaint tiny" IsVisible="{Binding IsMine}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Time}" Classes="cfaint tiny" VerticalAlignment="Center" />
                     </StackPanel>
-                    <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                    <SelectableTextBlock Text="{Binding Text}" Classes="cink" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="36,3" IsVisible="{Binding IsEvent}">
-                  <c:Icon Kind="{Binding EventIcon}" Width="14" Height="14" Foreground="{DynamicResource Cp.InkFaint}" />
-                  <TextBlock Text="{Binding EventText}" Classes="dim small" />
-                  <TextBlock Text="{Binding Time}" Classes="ghost tiny" VerticalAlignment="Center" />
+                  <c:Icon Kind="{Binding EventIcon}" Width="14" Height="14" Classes="event" Classes.join="{Binding IsJoin}" Classes.advance="{Binding IsAdvancement}" />
+                  <TextBlock Classes="cdim small"><Run Text="{Binding Who, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="{Binding EventRest, Mode=OneWay}" /></TextBlock>
+                  <TextBlock Text="{Binding Time}" Classes="cfaint tiny" VerticalAlignment="Center" />
                 </StackPanel>
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
-      <Button Name="JumpButton" Classes="primary sm" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" IsVisible="False" Click="OnJumpClick">
-        <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="arrow-down" Width="13" Height="13" /><TextBlock Text="Jump to latest" Foreground="{DynamicResource Cp.OnAccent}" /></StackPanel>
+      <Button Name="JumpButton" Classes="sm jump" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsVisible="False" Click="OnJumpClick">
+        <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="arrow-down" Width="14" Height="14" /><TextBlock Text="Jump to latest" /></StackPanel>
       </Button>
     </Grid>
+    </Border>
 
     <!-- composer -->
-    <Border Grid.Row="3" Classes="panel" Padding="12,10">
-      <StackPanel Spacing="8">
-        <Border Classes="banner bad" IsVisible="{Binding HasError}"><TextBlock Text="{Binding Error}" Classes="bad" TextWrapping="Wrap" /></Border>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <TextBox Name="DraftBox" Text="{Binding Draft, Mode=TwoWay}" PlaceholderText="{Binding Placeholder}" IsEnabled="{Binding IsRunning}" />
-          <Button Grid.Column="1" Classes="primary" Command="{Binding SendCommand}" IsEnabled="{Binding IsRunning}">
-            <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="arrow-up" Width="14" Height="14" /><TextBlock Text="Send" Foreground="{DynamicResource Cp.OnAccent}" /></StackPanel>
-          </Button>
-        </Grid>
-      </StackPanel>
-    </Border>
+    <StackPanel Grid.Row="2" Margin="16,0">
+      <c:Banner Classes="bad" Margin="0,8,0,0" IsVisible="{Binding HasError}" Message="{Binding Error}" />
+      <Grid Height="64" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBox Name="DraftBox" VerticalAlignment="Center" Text="{Binding Draft, Mode=TwoWay}" PlaceholderText="{Binding Placeholder}" IsEnabled="{Binding IsRunning}" />
+        <Button Name="SendButton" Grid.Column="1" Classes="primary" VerticalAlignment="Center" Command="{Binding SendCommand}" IsEnabled="{Binding IsRunning}">
+          <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="arrow-up" Width="14" Height="14" /><TextBlock Text="Send" Foreground="{DynamicResource Cp.OnAccent}" /></StackPanel>
+        </Button>
+      </Grid>
+    </StackPanel>
   </Grid>
 </UserControl>

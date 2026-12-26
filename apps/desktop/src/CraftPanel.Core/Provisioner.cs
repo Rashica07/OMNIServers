@@ -49,7 +49,7 @@ public static class Provisioner
         var list = new List<VersionInfo>();
         foreach (var (_, arr) in j["versions"]!.AsObject())
             foreach (var s in arr!.AsArray()) { var id = s!.GetValue<string>(); list.Add(new(id, id.Contains('-') ? "snapshot" : "release")); }
-        return list.OrderByDescending(v => VersionSortKey(v.Id)).ToList();
+        return NewestFirst(list);
     }
 
     static async Task<List<VersionInfo>> FabricGameVersions(CancellationToken ct)
@@ -61,7 +61,7 @@ public static class Provisioner
     static async Task<List<VersionInfo>> NeoForgeVersions(CancellationToken ct)
     {
         var j = await Http.GetJsonAsync("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge", ct);
-        return j["versions"]!.AsArray().Select(v => v!.GetValue<string>()).Reverse().Select(s => new VersionInfo(s, s.Contains("beta") ? "beta" : "release")).ToList();
+        return j["versions"]!.AsArray().Select(v => v!.GetValue<string>()).Reverse().Select(s => new VersionInfo(s, s.Contains('-') ? "beta" : "release")).ToList();      // "-beta" and "-alpha.3+snapshot-1"
     }
 
     static async Task<List<VersionInfo>> ForgeVersions(CancellationToken ct)
@@ -75,13 +75,37 @@ public static class Provisioner
             var mc = k[..k.LastIndexOf('-')];
             list.Add(new($"{mc}-{v!.GetValue<string>()}", rec ? "release" : "beta"));
         }
-        return list.OrderByDescending(v => VersionSortKey(v.Id)).ToList();
+        return NewestFirst(list);
     }
 
-    static Version VersionSortKey(string id)
+    /// <summary>
+    /// Paper and Forge send their versions as a dictionary, which has no order. Forge can name one build twice, as the newest
+    /// and as the recommended one: then the recommended one counts.
+    /// </summary>
+    public static List<VersionInfo> NewestFirst(IEnumerable<VersionInfo> versions)
     {
-        var digits = new string(id.TakeWhile(c => char.IsAsciiDigit(c) || c == '.').ToArray()).Trim('.');
-        return Version.TryParse(digits.Contains('.') ? digits : digits + ".0", out var v) ? v : new Version(0, 0);
+        var best = new Dictionary<string, VersionInfo>();
+        foreach (var v in versions) if (!best.TryGetValue(v.Id, out var had) || had.Kind != "release") best[v.Id] = v;
+        var list = best.Values.ToList();
+        list.Sort((a, b) =>
+        {
+            var plain = a.Id.Contains('-').CompareTo(b.Id.Contains('-'));
+            return plain != 0 && a.Id.Split('-')[0] == b.Id.Split('-')[0] ? plain : Compare(b.Id, a.Id);      // 26.4 before 26.4-rc-2
+        });
+        return list;
+    }
+
+    /// <summary>Numbers in a name count as numbers: 1.9 is before 1.10.</summary>
+    static int Compare(string a, string b)
+    {
+        static List<string> Parts(string s) => [.. System.Text.RegularExpressions.Regex.Matches(s, @"\d+|\D+").Select(m => m.Value)];
+        List<string> x = Parts(a), y = Parts(b);
+        for (var i = 0; i < Math.Min(x.Count, y.Count); i++)
+        {
+            var by = long.TryParse(x[i], out var n) && long.TryParse(y[i], out var m) ? n.CompareTo(m) : string.CompareOrdinal(x[i], y[i]);
+            if (by != 0) return by;
+        }
+        return x.Count.CompareTo(y.Count);
     }
 
     /// <summary>
@@ -153,8 +177,9 @@ public static class Provisioner
 
     // ---- creation --------------------------------------------------------------------
 
-    public static async Task<Created> CreateAsync(CreateSpec spec, IProgress<ProvisionProgress>? progress = null, CancellationToken ct = default)
+    public static async Task<Created> CreateAsync(CreateSpec spec, bool eulaAccepted, IProgress<ProvisionProgress>? progress = null, CancellationToken ct = default)
     {
+        Eula.Check(eulaAccepted);
         var dir = spec.Dir;
         Directory.CreateDirectory(dir);
         if (Directory.EnumerateFileSystemEntries(dir).Any())
@@ -174,8 +199,7 @@ public static class Provisioner
         }
         var type = spec.Loader.ServerType();
 
-        progress?.Report(new("eula", "Accepting the Minecraft EULA", null));
-        File.WriteAllText(Path.Combine(dir, "eula.txt"), "# Accepted via OMNIServers — https://aka.ms/MinecraftEULA\neula=true\n");
+        Eula.Write(dir);
 
         await FirstBootAsync(spec, dir, java, launch, type, progress, ct);
         return new(type, launch, spec.McVersion, dir, java);
@@ -335,6 +359,7 @@ public static class Provisioner
         progress?.Report(new("install", "Running the loader installer (this takes a minute)…", null));
         var r = await Proc.RunAsync(java, ["-jar", name, flag], dir, TimeSpan.FromMinutes(20), ct)
             ?? throw new ProvisionException("couldn't run the installer: Java wasn't found");
+        ct.ThrowIfCancellationRequested();
         if (r.TimedOut) throw new ProvisionException("installer took longer than 20 minutes and was stopped");
         if (!r.Success) throw new ProvisionException("installer failed:\n" + (r.StdErr.Length > 0 ? r.StdErr : r.StdOut)[..Math.Min(800, (r.StdErr.Length > 0 ? r.StdErr : r.StdOut).Length)]);
         try { File.Delete(Path.Combine(dir, name)); File.Delete(Path.Combine(dir, name + ".log")); } catch { }
@@ -418,6 +443,7 @@ public static class Provisioner
 
         public void Send(string s) { try { _p.StandardInput.WriteLine(s); _p.StandardInput.Flush(); } catch { } }
         public void Kill() { try { _p.Kill(entireProcessTree: true); _p.WaitForExit(5000); } catch { } }
-        public void Dispose() => _p.Dispose();
+        /// <summary>Whatever ends the first boot, also closing the window, no server is left running behind it.</summary>
+        public void Dispose() { try { if (!_p.HasExited) Kill(); } catch { } _p.Dispose(); }
     }
 }

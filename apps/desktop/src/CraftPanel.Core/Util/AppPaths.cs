@@ -92,8 +92,17 @@ public static class AppPaths
         {
             if (Mode is DataMode.Portable or DataMode.Fallback) return Path.Combine(DataDir, "Servers");
             var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } d ? Path.Combine(d, "CraftPanel Servers") : "";
-            return docs.Length > 0 && CanWrite(docs) ? docs : Path.Combine(DataDir, "Servers");
+            return docs.Length > 0 && CouldWrite(docs) ? docs : Path.Combine(DataDir, "Servers");
         }
+    }
+
+    /// <summary>Like <see cref="CanWrite"/>, but a folder that wasn't there isn't left behind: looking is not making.</summary>
+    static bool CouldWrite(string dir)
+    {
+        var was = Directory.Exists(dir);
+        var can = CanWrite(dir);
+        if (!was) try { Directory.Delete(dir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }     // only ever an empty one
+        return can;
     }
 
     public static string Ensure(string dir) { Directory.CreateDirectory(dir); return dir; }

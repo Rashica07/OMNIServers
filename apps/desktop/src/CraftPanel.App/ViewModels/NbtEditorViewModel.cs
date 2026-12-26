@@ -190,7 +190,7 @@ public sealed class NbtEditorViewModel : ViewModelBase
             _original = Nbt.Encode(f.Name, f.Root);
             Error = "";
             Dirty = false;
-            Services.ToastService.Shared.Show("Saved", Title, "check-circle", "ok", null, 2);
+            Services.ToastService.Shared.Show("Saved", Title, "check-circle", "ok");
         }
         catch (Exception e) { Error = "Couldn't save: " + e.Message; }
         finally { _saving = false; Raise(nameof(SaveLabel)); Raise(nameof(CanSave)); SaveCommand.RaiseCanExecuteChanged(); }

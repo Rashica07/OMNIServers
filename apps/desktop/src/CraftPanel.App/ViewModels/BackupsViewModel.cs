@@ -1,3 +1,4 @@
+using CraftPanel.App.Controls;
 using System.Collections.ObjectModel;
 using CraftPanel.App.Services;
 using CraftPanel.Core;
@@ -5,8 +6,13 @@ using CraftPanel.Core.Backups;
 
 namespace CraftPanel.App.ViewModels;
 
-public sealed class BackupRow(Backup b)
+public sealed class BackupRow(Backup b) : ViewModelBase, IRow
 {
+    string IRow.Key => Id;
+    bool _restoring, _checking;
+    /// <summary>This row's own button is at work, so only that one shows the ring.</summary>
+    public bool Restoring { get => _restoring; set => Set(ref _restoring, value); }
+    public bool Checking { get => _checking; set => Set(ref _checking, value); }
     public Backup Backup { get; } = b;
     public string Id => Backup.Id;
     public string Title => Backup.Label ?? (Backup.Trigger switch { "pre-restore" => "Before a restore", "auto" => "Automatic backup", "scheduled" => "Scheduled backup", "imported" => "Imported backup", _ => "Backup" });
@@ -20,8 +26,11 @@ public sealed class BackupRow(Backup b)
     public static string Format(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.0} GB" : b >= 1 << 20 ? $"{b / (double)(1 << 20):0.0} MB" : $"{Math.Max(1, b / 1024)} KB";
 }
 
-public sealed class SnapshotRow(Snapshot s)
+public sealed class SnapshotRow(Snapshot s) : ViewModelBase, IRow
 {
+    string IRow.Key => Id;
+    bool _restoring;
+    public bool Restoring { get => _restoring; set => Set(ref _restoring, value); }
     public string Id => s.Id;
     public string When => s.Created.LocalDateTime.ToString("ddd d MMM yyyy, HH:mm");
     public string Detail => $"{s.FileCount} files  ·  {(s.NewBytes == 0 ? "0 KB (linked)" : BackupRow.Format(s.NewBytes) + " new")}";
@@ -36,8 +45,10 @@ public sealed class BackupsViewModel : ViewModelBase
 {
     readonly ServerItemViewModel _server;
     string _status = "", _label = "";
-    bool _busy;
+    bool _busy, _importing;
     double _keep;
+    /// <summary>Copying the picked backup in. Not while the file window or the question is open.</summary>
+    public bool Importing { get => _importing; private set => Set(ref _importing, value); }
 
     public ObservableCollection<BackupRow> Backups { get; } = [];
     public ObservableCollection<SnapshotRow> Snapshots { get; } = [];
@@ -61,11 +72,11 @@ public sealed class BackupsViewModel : ViewModelBase
     }
 
     public bool IsRunning => _server.IsRunning;
-    public bool IsEmpty => Backups.Count == 0;
+    public bool IsEmpty => Backups.Count == 0 && !HasLoadError;
     public string Status { get => _status; private set { Set(ref _status, value); Raise(nameof(HasStatus)); } }
     public bool HasStatus => _status.Length > 0;
     public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) { BackupNowCommand.RaiseCanExecuteChanged(); RestoreCommand.RaiseCanExecuteChanged(); VerifyCommand.RaiseCanExecuteChanged(); DeleteCommand.RaiseCanExecuteChanged(); ImportCommand.RaiseCanExecuteChanged(); SnapshotNowCommand.RaiseCanExecuteChanged(); RestoreSnapshotCommand.RaiseCanExecuteChanged(); DeleteSnapshotCommand.RaiseCanExecuteChanged(); } } }
-    public bool NoSnapshots => Snapshots.Count == 0;
+    public bool NoSnapshots => Snapshots.Count == 0 && !HasLoadError;
     public string SnapshotHint => "Snapshots of the world as it is right now. Files that haven't changed cost nothing, so this can run every few minutes — and a restore swaps only the world; your mods and settings stay. Set the schedule in the server's Settings.";
     public string Label { get => _label; set => Set(ref _label, value); }
     public double Keep { get => _keep; set { if (Set(ref _keep, value)) { AppServices.Settings.BackupKeep = (int)value; AppServices.Settings.Save(); } } }
@@ -81,13 +92,21 @@ public sealed class BackupsViewModel : ViewModelBase
     public AsyncCommand RestoreSnapshotCommand { get; }
     public AsyncCommand DeleteSnapshotCommand { get; }
 
+    string _loadError = "";
+    public string LoadError { get => _loadError; private set { Set(ref _loadError, value); Raise(nameof(HasLoadError)); } }
+    public bool HasLoadError => _loadError.Length > 0;
+    public RelayCommand RetryCommand => new(Reload);
+
     public void Reload()
     {
-        Snapshots.Clear();
-        foreach (var sn in SnapshotManager.List(R.Path)) Snapshots.Add(new SnapshotRow(sn));
+        Snapshots.Clear(); Backups.Clear(); LoadError = "";
+        try
+        {
+            foreach (var sn in SnapshotManager.List(R.Path)) Snapshots.Add(new SnapshotRow(sn));
+            foreach (var b in BackupManager.List(R.Path)) Backups.Add(new BackupRow(b));
+        }
+        catch (Exception e) { LoadError = e.Message; }
         Raise(nameof(NoSnapshots)); Raise(nameof(SnapshotHint));
-        Backups.Clear();
-        foreach (var b in BackupManager.List(R.Path)) Backups.Add(new BackupRow(b));
         Raise(nameof(IsEmpty)); Raise(nameof(TotalSize));
     }
 
@@ -116,8 +135,8 @@ public sealed class BackupsViewModel : ViewModelBase
     {
         if (p is not string id) return;
         if (IsRunning) { ToastService.Shared.Error("Stop the server before restoring a backup."); return; }
-        if (!await Dialogs.Current.ConfirmAsync("Restore this backup?", "The server's current files are backed up first and moved aside, then this backup is extracted over them. If anything goes wrong, everything is put back.", "Restore", true)) return;
-        Busy = true;
+        if (!await Dialogs.Current.ConfirmAsync("Restore this backup?", "The server's current files are backed up first and moved aside, then this backup is extracted over them. If anything goes wrong, everything is put back.", "Restore", true, "history")) return;
+        Busy = true; if (Backups.FirstOrDefault(x => x.Id == id) is { } row) row.Restoring = true;
         try
         {
             await Task.Run(() => BackupManager.Restore(R.Path, id, m => Ui.Post(() => Status = m)));
@@ -130,7 +149,7 @@ public sealed class BackupsViewModel : ViewModelBase
     async Task VerifyAsync(object? p)
     {
         if (p is not string id) return;
-        Busy = true; Status = "Checking…";
+        Busy = true; Status = "Checking…"; if (Backups.FirstOrDefault(x => x.Id == id) is { } row) row.Checking = true;
         try { var ok = await Task.Run(() => BackupManager.VerifyAndRecord(R.Path, id)); Status = ok ? "This backup is intact." : "This backup is damaged."; }
         finally { Busy = false; Reload(); }
     }
@@ -167,8 +186,8 @@ public sealed class BackupsViewModel : ViewModelBase
         var text = legacy
             ? "This older snapshot holds the whole server. The server's current files are backed up first and moved aside, then the snapshot is copied over them. If anything goes wrong, everything is put back."
             : "Only the world goes back. The current world is moved aside (not deleted) and this snapshot is copied in; your mods, plugins and settings stay as they are. If anything goes wrong, the current world is put back.";
-        if (!await Dialogs.Current.ConfirmAsync("Go back to this snapshot?", text, "Restore", true)) return;
-        Busy = true;
+        if (!await Dialogs.Current.ConfirmAsync("Go back to this snapshot?", text, "Restore", true, "history")) return;
+        Busy = true; if (Snapshots.FirstOrDefault(x => x.Id == id) is { } row) row.Restoring = true;
         try
         {
             await Task.Run(() => SnapshotManager.Restore(R.Path, id, m => Ui.Post(() => Status = m)));
@@ -210,7 +229,7 @@ public sealed class BackupsViewModel : ViewModelBase
                 $"{Path.GetFileName(zip)}: {info.Entries} files, {BackupRow.Format(info.UncompressedBytes)} unpacked, with {what}. It's added to your list below; nothing changes on this server until you press Restore. {note}".Trim(), "Import")) return;
         }
 
-        Busy = true;
+        Busy = Importing = true;
         try
         {
             var meta = await Task.Run(() => BackupManager.ImportBackup(R.Path, zip, json, m => Ui.Post(() => Status = m)));
@@ -218,6 +237,6 @@ public sealed class BackupsViewModel : ViewModelBase
             ToastService.Shared.Show("Backup imported", meta.Verified == false ? "It may be damaged — check it before restoring." : "Verified. Press Restore to use it.", meta.Verified == false ? "alert" : "check-circle", meta.Verified == false ? "warn" : "ok");
         }
         catch (Exception e) { Status = e.Message; ToastService.Shared.Error(e.Message); }
-        finally { Busy = false; Reload(); }
+        finally { Busy = Importing = false; Reload(); }
     }
 }

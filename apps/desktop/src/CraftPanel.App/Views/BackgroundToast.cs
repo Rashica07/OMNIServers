@@ -21,11 +21,11 @@ public static class BackgroundToast
             text.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
             text.Children.Add(new TextBlock { Text = subtitle, Classes = { "faint", "small" } });
             var icon = new Icon { Kind = "users", Width = 20, Height = 20, VerticalAlignment = VerticalAlignment.Top };
-            icon.Bind(Icon.ForegroundProperty, app.GetResourceObservable("Cp.Accent"));
+            icon.Bind(Icon.ForegroundProperty, app.GetResourceObservable("Cp.AccentSoft"));
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(14, 12), ColumnSpacing = 12 };
             row.Children.Add(icon); Grid.SetColumn(text, 1); row.Children.Add(text);
-            var border = new Border { Child = row, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) };
-            border.Bind(Border.BackgroundProperty, app.GetResourceObservable("Cp.Surface2"));
+            var border = new Border { Child = row, CornerRadius = new CornerRadius(17), BorderThickness = new Thickness(1), Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) };
+            border.Bind(Border.BackgroundProperty, app.GetResourceObservable("Cp.OverlayFill"));
             border.Bind(Border.BorderBrushProperty, app.GetResourceObservable("Cp.Line"));
             var w = new Window
             {

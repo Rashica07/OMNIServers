@@ -5,67 +5,88 @@
              x:Class="CraftPanel.App.Views.ConsoleView"
              x:DataType="vm:ConsoleViewModel">
   <Grid RowDefinitions="Auto,Auto,*,Auto">
-    <!-- mode + tools -->
-    <Border Grid.Row="0" Classes="panel" Padding="14,16,14,12">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-        <Border Background="{DynamicResource Cp.Surface2}" BorderBrush="{DynamicResource Cp.LineSoft}" BorderThickness="1" CornerRadius="7" Padding="3">
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="3">
-            <RadioButton Classes="seg" GroupName="consoleMode" IsChecked="{Binding LiveMode, Mode=TwoWay}" Content="Live console" />
-            <RadioButton Classes="seg" Grid.Column="1" GroupName="consoleMode" IsChecked="{Binding LogMode, Mode=TwoWay}" Content="Log file" />
+    <!-- one row of tools: it stays where it is when the view changes -->
+    <Grid Grid.Row="0" ColumnDefinitions="180,*" ColumnSpacing="6" Margin="16,14,16,10">
+      <c:SegmentRow VerticalAlignment="Center">
+        <RadioButton Classes="seg" GroupName="consoleMode" IsChecked="{Binding LiveMode, Mode=TwoWay}" Content="Live" AutomationProperties.Name="Live console" />
+        <RadioButton Classes="seg" GroupName="consoleMode" IsChecked="{Binding LogMode, Mode=TwoWay}" Content="Log file" />
+      </c:SegmentRow>
+      <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+        <!-- the count gives way first: it wraps out of sight when there is no room -->
+        <WrapPanel Height="20" HorizontalAlignment="Right" VerticalAlignment="Center" ClipToBounds="True">
+          <c:Badge Classes="state" Tone="bad" Text="{Binding ErrorText}" IsVisible="{Binding HasErrors}" Margin="0,0,8,0" />
+          <TextBlock Text="{Binding LineText}" Classes="faint tiny" Margin="0,3,0,0" Height="17" IsVisible="{Binding LiveMode}" />
+        </WrapPanel>
+        <c:SearchBox Grid.Column="1" Classes="sm" Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="Filter…" Width="90" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+          <Button Classes="square" Command="{Binding CopyCommand}" ToolTip.Tip="Copy the visible output"><c:Icon Kind="copy" /></Button>
+          <Button Classes="square" Command="{Binding ClearCommand}" ToolTip.Tip="Clear the view" IsVisible="{Binding LiveMode}"><c:Icon Kind="trash" /></Button>
+          <Button Classes="square" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh now" IsVisible="{Binding LogMode}"><c:Icon Kind="rotate" /></Button>
+          <Button Classes="square" Command="{Binding OpenLogsCommand}" ToolTip.Tip="Open the logs folder"><c:Icon Kind="folder-open" /></Button>
+        </StackPanel>
+      </Grid>
+    </Grid>
+
+    <!-- what stands between the tools and the output -->
+    <StackPanel Grid.Row="1" Margin="16,0">
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="4" Margin="0,0,0,8" IsVisible="{Binding IsRunning}">
+        <Border Classes="strip">
+          <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="6">
+            <c:Icon Kind="server" Width="14" Height="14" Foreground="{DynamicResource Cp.InkFaint}" />
+            <TextBlock Grid.Column="1" Text="Memory" Classes="faint tiny" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{Binding Server.RamNow}" Classes="figure" VerticalAlignment="Center" />
+            <c:LineChart Grid.Column="3" Values="{Binding RamSeries}" Stroke="{DynamicResource Cp.Accent}" Grid="Transparent" Height="20" MaxWidth="64" HorizontalAlignment="Right" Width="64" />
           </Grid>
         </Border>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-          <TextBox Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="Filter…" Width="170" FontSize="12" />
-          <Button Classes="ghost square" Command="{Binding CopyCommand}" ToolTip.Tip="Copy the visible output"><c:Icon Kind="copy" /></Button>
-          <Button Classes="ghost square" Command="{Binding ClearCommand}" ToolTip.Tip="Clear the view"><c:Icon Kind="trash" /></Button>
-          <Button Classes="ghost square" Command="{Binding OpenLogsCommand}" ToolTip.Tip="Open the logs folder"><c:Icon Kind="folder-open" /></Button>
-        </StackPanel>
+        <Border Grid.Column="1" Classes="strip">
+          <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="6">
+            <c:Icon Kind="activity" Width="14" Height="14" Foreground="{DynamicResource Cp.InkFaint}" />
+            <TextBlock Grid.Column="1" Text="CPU" Classes="faint tiny" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{Binding Server.CpuText}" Classes="figure" VerticalAlignment="Center" />
+            <c:LineChart Grid.Column="3" Values="{Binding CpuSeries}" Stroke="{DynamicResource Cp.Info}" Grid="Transparent" Height="20" Width="64" HorizontalAlignment="Right" />
+          </Grid>
+        </Border>
       </Grid>
-    </Border>
 
-    <StackPanel Grid.Row="1">
-    <!-- EULA -->
-    <Border Classes="banner warn" Margin="14,0,14,10" IsVisible="{Binding NeedsEula}">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-        <c:Icon Kind="alert" Foreground="{DynamicResource Cp.Warn}" VerticalAlignment="Top" Margin="0,1,0,0" />
-        <StackPanel Grid.Column="1" Spacing="2">
-          <TextBlock Text="Minecraft's EULA needs accepting" FontWeight="SemiBold" />
-          <TextBlock Text="The server stopped because eula.txt says eula=false. By accepting you agree to Mojang's EULA (aka.ms/MinecraftEULA)." Classes="dim small" TextWrapping="Wrap" />
+      <TextBlock Text="The server isn't running, so this is a snapshot." Classes="faint small" Margin="4,0,0,8" IsVisible="{Binding Snapshot}" />
+      <c:Banner Classes="warn" Margin="0,0,0,8" IsVisible="{Binding NeedsEula}" Title="Minecraft's EULA hasn't been accepted" Message="The server won't start until you accept it.">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Classes="sm" Command="{Binding ReadEulaCommand}" ToolTip.Tip="https://www.minecraft.net/eula"><StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="external-link" Width="14" Height="14" /><TextBlock Text="Read it" /></StackPanel></Button>
+          <Button Classes="primary sm" Content="Accept and start" Command="{Binding AcceptEulaCommand}" />
         </StackPanel>
-        <Button Grid.Column="2" Classes="primary sm" Content="Accept and start" Command="{Binding AcceptEulaCommand}" />
-      </Grid>
-    </Border>
+      </c:Banner>
+      <c:Banner Margin="0,0,0,8" Icon="link" IsVisible="{Binding Reattached}" Title="Reattached after a restart" Message="Output from before now wasn't captured. Commands go over RCON." />
 
-    <!-- what the log says is wrong -->
-    <ItemsControl Margin="14,0,14,0" ItemsSource="{Binding Findings}" IsVisible="{Binding HasFindings}">
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="core:LogFinding">
-          <Border Classes="banner warn" Margin="0,0,0,6">
-            <StackPanel Spacing="2"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" /><TextBlock Text="{Binding Advice}" Classes="dim small" TextWrapping="Wrap" /></StackPanel>
-          </Border>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
-
+      <!-- what the log says is wrong -->
+      <ItemsControl ItemsSource="{Binding Findings}" IsVisible="{Binding HasFindings}" c:Movement.Arrives="Drop">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="core:LogFinding">
+            <c:Banner Classes="warn" Margin="0,0,0,8" Title="{Binding Title}" Message="{Binding Advice}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
     </StackPanel>
 
     <!-- output -->
-    <Grid Grid.Row="2" Background="{DynamicResource Cp.Console}">
-      <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled">
-        <SelectableTextBlock Name="Output" Classes="mono" FontSize="12" LineHeight="17" TextWrapping="Wrap" Margin="14,10" />
-      </ScrollViewer>
-      <Button Name="JumpButton" Classes="primary sm" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" IsVisible="False" Click="OnJumpClick">
-        <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="arrow-down" Width="13" Height="13" /><TextBlock Text="Jump to latest" Foreground="{DynamicResource Cp.OnAccent}" /></StackPanel>
-      </Button>
-    </Grid>
-
-    <!-- command -->
-    <Border Grid.Row="3" Classes="panel" Padding="12,10">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-        <TextBlock Text="›" Classes="mono accent" FontSize="16" VerticalAlignment="Center" Margin="2,0,0,2" />
-        <TextBox Name="CommandBox" Grid.Column="1" Classes="mono" Text="{Binding Command, Mode=TwoWay}" PlaceholderText="{Binding Placeholder}" IsEnabled="{Binding IsRunning}" />
-        <Button Grid.Column="2" Classes="primary" Command="{Binding SendCommand}" Content="Send" IsEnabled="{Binding IsRunning}" />
+    <Border Grid.Row="2" Classes="well" Margin="16,0" MinHeight="120">
+      <Grid Classes="console">
+        <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+          <SelectableTextBlock Name="Output" Classes="mono code" LineHeight="17" TextWrapping="Wrap" Margin="14,10" />
+        </ScrollViewer>
+        <StackPanel Name="Empty" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" IsVisible="False">
+          <c:Icon Kind="terminal" Width="20" Height="20" Foreground="{DynamicResource Cp.ConsoleFaint}" HorizontalAlignment="Center" />
+          <TextBlock Name="EmptyText" Classes="cfaint small" TextAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+        <Button Name="JumpButton" Classes="sm jump" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" IsVisible="False" Click="OnJumpClick">
+          <StackPanel Orientation="Horizontal" Spacing="6"><c:Icon Kind="arrow-down" Width="14" Height="14" /><TextBlock Text="Jump to latest" /></StackPanel>
+        </Button>
       </Grid>
     </Border>
+
+    <!-- the line you type in: 64 high, so a toast never lies over it -->
+    <Grid Grid.Row="3" Height="64" Margin="16,0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBox Name="CommandBox" Classes="mono" VerticalAlignment="Center" Text="{Binding Command, Mode=TwoWay}" PlaceholderText="{Binding Placeholder}" IsEnabled="{Binding IsRunning}" />
+      <Button Name="SendButton" Grid.Column="1" Classes="primary" Command="{Binding SendCommand}" Content="Send" VerticalAlignment="Center" IsEnabled="{Binding IsRunning}" />
+    </Grid>
   </Grid>
 </UserControl>

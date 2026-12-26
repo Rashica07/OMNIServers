@@ -1,0 +1,51 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:CraftPanel.App.ViewModels"
+        xmlns:c="using:CraftPanel.App.Controls"
+        x:Class="CraftPanel.App.Views.AddServerWindow"
+        x:DataType="vm:AddServerViewModel"
+        Title="Add a server" Width="520" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <c:WindowFrame Name="Frame" Heading="{x:Static vm:AddServerViewModel.Title}" Line="{x:Static vm:AddServerViewModel.Line}"
+                 Verb="{Binding VerbNow}" VerbCommand="{Binding AddCommand}" Error="{Binding Error}">
+    <StackPanel Spacing="12">
+      <StackPanel Spacing="8" IsVisible="{Binding Scanning}">
+        <TextBlock Text="{Binding ScanningText}" Classes="dim small" TextWrapping="Wrap" />
+        <c:Skeleton Rows="2" />
+      </StackPanel>
+      <c:EmptyState Icon="folder-search" Title="{x:Static vm:AddServerViewModel.NothingTitle}" Message="{Binding NothingText}" IsVisible="{Binding Nothing}" />
+
+      <c:Card Title="Detected" Icon="check-circle" IsVisible="{Binding Found}">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12"><TextBlock Text="Type" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><c:Icon Kind="check-circle" Width="14" Height="14" Foreground="{DynamicResource Cp.OkSoft}" /><TextBlock Text="{Binding TypeLabel}" Classes="ok" /></StackPanel>
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding HasMcVersion}"><TextBlock Text="Minecraft version" /><TextBlock Grid.Column="1" Text="{Binding McVersion}" Classes="dim" /></Grid>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"><TextBlock Text="Launch target" /><TextBlock Grid.Column="1" Text="{Binding LaunchTarget}" Classes="dim" HorizontalAlignment="Right" TextWrapping="Wrap" /></Grid>
+          <StackPanel Spacing="4" IsVisible="{Binding HasEvidence}">
+            <Border Height="1" Background="{DynamicResource Cp.LineSoft}" Margin="0,2" />
+            <TextBlock Text="Why we think this" Classes="label section" />
+            <ItemsControl ItemsSource="{Binding Evidence}">
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" Classes="mono tiny" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Warnings}">
+            <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><c:Banner Classes="warn" Message="{Binding}" Margin="0,2" /></DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </c:Card>
+
+      <c:Card Title="Setup" Icon="sliders" IsVisible="{Binding Found}">
+        <StackPanel Spacing="12">
+          <c:Field Label="Name"><TextBox Name="NameBox" Text="{Binding Name, Mode=TwoWay}" /></c:Field>
+          <c:Field Label="Java path" IsVisible="{Binding UsesJava}"><TextBox Classes="mono" Text="{Binding JavaPath, Mode=TwoWay}" /></c:Field>
+          <c:Field Label="Memory" IsVisible="{Binding UsesJava}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <Slider Name="Memory" Minimum="1024" Maximum="16384" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding Ram, Mode=TwoWay}" AutomationProperties.Name="Memory" />
+              <TextBlock Grid.Column="1" Text="{Binding RamText}" FontWeight="Medium" MinWidth="64" TextAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
+          </c:Field>
+        </StackPanel>
+      </c:Card>
+    </StackPanel>
+  </c:WindowFrame>
+</Window>

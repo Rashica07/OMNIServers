@@ -47,7 +47,10 @@ public sealed class FilesViewModel : ViewModelBase
 
     string Current => FileOps.Confine(R.Path, _rel);
     public string Location => "/" + _rel.Replace('\\', '/');
-    public bool IsEmpty => Entries.Count == 0;
+    public bool IsEmpty => Entries.Count == 0 && !HasLoadError;
+    string _loadError = "";
+    public string LoadError { get => _loadError; private set { Set(ref _loadError, value); Raise(nameof(HasLoadError)); } }
+    public bool HasLoadError => _loadError.Length > 0;
     public string Status { get => _status; private set { Set(ref _status, value); Raise(nameof(HasStatus)); } }
     public bool HasStatus => _status.Length > 0;
 
@@ -73,14 +76,14 @@ public sealed class FilesViewModel : ViewModelBase
 
     public void Reload()
     {
-        Entries.Clear();
+        Entries.Clear(); LoadError = "";
         try
         {
             var dir = Current;
             foreach (var d in Directory.EnumerateDirectories(dir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase)) Entries.Add(new FileRow(d, true));
             foreach (var f in Directory.EnumerateFiles(dir).OrderBy(f => f, StringComparer.OrdinalIgnoreCase)) Entries.Add(new FileRow(f, false));
         }
-        catch (Exception e) { Status = e.Message; }
+        catch (Exception e) { LoadError = e.Message; }
         Raise(nameof(Location)); Raise(nameof(IsEmpty)); UpCommand.RaiseCanExecuteChanged();
     }
 
@@ -100,7 +103,7 @@ public sealed class FilesViewModel : ViewModelBase
 
     async Task OpenFileAsync(FileRow row)
     {
-        if (_dirty && !await Dialogs.Current.ConfirmAsync("Discard your changes?", $"{_editing?.Name} has unsaved changes.", "Discard", true)) return;
+        if (_dirty && !await Dialogs.Current.ConfirmAsync("Discard your changes?", $"{_editing?.Name} has unsaved changes.", "Discard", true, "alert")) return;
         var ext = Path.GetExtension(row.Name).ToLowerInvariant();
         if (ext is ".dat" or ".dat_old" or ".nbt")
         {
@@ -138,7 +141,7 @@ public sealed class FilesViewModel : ViewModelBase
 
     async Task CloseEditorAsync()
     {
-        if (_dirty && !await Dialogs.Current.ConfirmAsync("Discard your changes?", $"{_editing?.Name} has unsaved changes.", "Discard", true)) return;
+        if (_dirty && !await Dialogs.Current.ConfirmAsync("Discard your changes?", $"{_editing?.Name} has unsaved changes.", "Discard", true, "alert")) return;
         _editing = null; _editText = ""; Dirty = false;
         Raise(nameof(IsEditing)); Raise(nameof(EditText)); Raise(nameof(EditingTitle));
     }

@@ -129,7 +129,7 @@ public static class RamAdvisor
 
     public static int Ideal(RamKind kind, int players) => Recommend(kind, players, int.MaxValue);
 
-    public static string Gb(int mb) => mb % 1024 == 0 ? $"{mb / 1024} GB" : $"{mb / 1024.0:0.0} GB";
+    public static string Gb(int mb) => mb % 1024 == 0 ? $"{mb / 1024} GB" : FormattableString.Invariant($"{mb / 1024.0:0.0} GB");
 
     /// <summary>Everything worth warning about before creating/starting with <paramref name="chosenMB"/>.</summary>
     public static List<RamWarning> Warnings(int chosenMB, RamKind kind, int players, SystemMemory sys, int otherAllocatedMB = 0)

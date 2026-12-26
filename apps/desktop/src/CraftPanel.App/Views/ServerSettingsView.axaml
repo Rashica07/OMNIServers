@@ -6,10 +6,8 @@
              x:DataType="vm:ServerSettingsViewModel">
   <Grid RowDefinitions="*,Auto">
     <ScrollViewer>
-      <StackPanel Margin="24,20" Spacing="16" MaxWidth="760" HorizontalAlignment="Center">
-        <Border Classes="banner warn" IsVisible="{Binding Locked}">
-          <StackPanel Orientation="Horizontal" Spacing="9"><c:Icon Kind="alert" Foreground="{DynamicResource Cp.Warn}" /><TextBlock Text="{Binding LockedNote}" /></StackPanel>
-        </Border>
+      <StackPanel Classes="page">
+        <c:Banner Classes="warn" Message="{Binding LockedNote}" IsVisible="{Binding Locked}" />
 
         <c:Card Title="General" Icon="sliders" Description="{Binding TypeLine}">
           <StackPanel Spacing="14">
@@ -21,8 +19,8 @@
 
         <c:Card Title="OMNIHost" Icon="zap" IsVisible="{Binding HasOmniConfig}" Description="Saved to pumpkin.toml and used the next time the server starts.">
           <StackPanel Spacing="14">
-            <c:SettingRow Title="Online mode (Mojang sign-in)"><ToggleSwitch IsChecked="{Binding OmniOnlineMode, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" /></c:SettingRow>
-            <Border Classes="banner warn" IsVisible="{Binding OmniOffline}"><TextBlock Text="Offline mode: anyone can join with any name, including an operator's name. Use it only with people you trust." TextWrapping="Wrap" Classes="small" /></Border>
+            <c:SettingRow Title="Online mode (Mojang sign-in)"><c:Switch IsChecked="{Binding OmniOnlineMode, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" /></c:SettingRow>
+            <c:Banner Classes="warn" IsVisible="{Binding OmniOffline}" Message="Offline mode: anyone can join with any name, including an operator's name. Use it only with people you trust." />
             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
               <c:Field Label="Gamemode"><ComboBox ItemsSource="{x:Static vm:ServerSettingsViewModel.Gamemodes}" SelectedItem="{Binding Gamemode, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEdit}" /></c:Field>
               <c:Field Grid.Column="1" Label="Difficulty"><ComboBox ItemsSource="{x:Static vm:ServerSettingsViewModel.Difficulties}" SelectedItem="{Binding Difficulty, Mode=TwoWay}" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEdit}" /></c:Field>
@@ -35,7 +33,7 @@
         <c:Card Title="OMNIHost" Icon="zap" IsVisible="{Binding CanMoveToOmniHost}" Description="Try this server on OMNIHost, the fast native engine (experimental).">
           <StackPanel Spacing="10">
             <TextBlock Text="Copies the world, players with their inventories, settings and lists into a new OMNIHost server. This server is not changed and stays as your backup. Mods and plugins don't run on OMNIHost and stay behind." TextWrapping="Wrap" Classes="dim small" />
-            <Button Classes="ghost" Content="Move to OMNIHost…" Command="{Binding MoveToOmniHostCommand}" HorizontalAlignment="Left" />
+            <Button Content="Move to OMNIHost…" Command="{Binding MoveToOmniHostCommand}" HorizontalAlignment="Left" />
           </StackPanel>
         </c:Card>
 
@@ -48,15 +46,15 @@
             <c:Field Label="Java" Hint="{Binding JavaStatus}">
               <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                 <TextBox Classes="mono" Text="{Binding JavaPath, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
-                <Button Grid.Column="1" Content="Auto" Classes="ghost" Command="{Binding AutoJavaCommand}" IsEnabled="{Binding CanEdit}" ToolTip.Tip="Let OMNIServers pick a matching Java at start" />
-                <Button Grid.Column="2" Content="Browse…" Classes="ghost" Command="{Binding BrowseJavaCommand}" IsEnabled="{Binding CanEdit}" />
-                <Button Grid.Column="3" Content="Install" Classes="ghost" Command="{Binding InstallJavaCommand}" IsEnabled="{Binding CanEdit}" ToolTip.Tip="Download a verified Eclipse Temurin runtime" />
+                <Button Grid.Column="1" Content="Auto" Command="{Binding AutoJavaCommand}" IsEnabled="{Binding CanEdit}" ToolTip.Tip="Let OMNIServers pick a matching Java at start" />
+                <Button Grid.Column="2" Content="Browse…" Command="{Binding BrowseJavaCommand}" IsEnabled="{Binding CanEdit}" />
+                <Button Grid.Column="3" Content="Install" Classes.busy="{Binding InstallJavaCommand.Running}" Command="{Binding InstallJavaCommand}" IsEnabled="{Binding CanEdit}" ToolTip.Tip="Download a verified Eclipse Temurin runtime" />
               </Grid>
             </c:Field>
             <c:Field Label="Extra jvm flags" Hint="Optional. Aikar's flags are a well-known tuning preset for Paper and Fabric.">
               <StackPanel Spacing="6">
-                <TextBox Classes="mono" Text="{Binding JvmArgs, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" IsEnabled="{Binding CanEdit}" FontSize="12" />
-                <Button Content="Use Aikar's flags" Classes="ghost sm" HorizontalAlignment="Left" Command="{Binding AikarCommand}" IsEnabled="{Binding CanEdit}" />
+                <TextBox Classes="mono code" Text="{Binding JvmArgs, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" IsEnabled="{Binding CanEdit}" />
+                <Button Content="Use Aikar's flags" Classes="sm" HorizontalAlignment="Left" Command="{Binding AikarCommand}" IsEnabled="{Binding CanEdit}" />
               </StackPanel>
             </c:Field>
             <c:Field Label="Launch command"><SelectableTextBlock Text="{Binding LaunchPreview}" Classes="mono faint small" TextWrapping="Wrap" /></c:Field>
@@ -74,53 +72,53 @@
               <c:Field Label="Port" Hint="Friends connect to this port."><NumericUpDown Value="{Binding Port, Mode=TwoWay}" Minimum="1024" Maximum="65535" FormatString="0" IsEnabled="{Binding CanEdit}" /></c:Field>
               <c:Field Grid.Column="1" Label="View distance" Hint="Chunks. Lower is lighter." IsVisible="{Binding IsJava}"><NumericUpDown Value="{Binding ViewDistance, Mode=TwoWay}" Minimum="2" Maximum="32" FormatString="0" /></c:Field>
             </Grid>
-            <Button Classes="ghost sm" Content="Lighten for a slow PC…" Command="{Binding LowSpecCommand}" HorizontalAlignment="Left" IsVisible="{Binding HasProperties}" ToolTip.Tip="Lower view and simulation distance so the server runs better on a small PC" />
+            <Button Classes="sm" Content="Lighten for a slow PC…" Command="{Binding LowSpecCommand}" HorizontalAlignment="Left" IsVisible="{Binding HasProperties}" ToolTip.Tip="Lower view and simulation distance so the server runs better on a small PC" />
             <StackPanel Spacing="12" IsVisible="{Binding IsJava}">
-              <c:SettingRow Title="PvP" Hint="Players can hurt each other."><ToggleSwitch IsChecked="{Binding Pvp, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-              <c:SettingRow Title="Whitelist" Hint="Only approved players can join."><ToggleSwitch IsChecked="{Binding Whitelist, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-              <c:SettingRow Title="Allow flight" Hint="Stops the server kicking players for flying (mods, creative)."><ToggleSwitch IsChecked="{Binding AllowFlight, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-              <c:SettingRow Title="Command blocks"><ToggleSwitch IsChecked="{Binding CommandBlocks, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
+              <c:SettingRow Title="PvP" Hint="Players can hurt each other."><c:Switch IsChecked="{Binding Pvp, Mode=TwoWay}" /></c:SettingRow>
+              <c:SettingRow Title="Whitelist" Hint="Only approved players can join."><c:Switch IsChecked="{Binding Whitelist, Mode=TwoWay}" /></c:SettingRow>
+              <c:SettingRow Title="Allow flight" Hint="Stops the server kicking players for flying (mods, creative)."><c:Switch IsChecked="{Binding AllowFlight, Mode=TwoWay}" /></c:SettingRow>
+              <c:SettingRow Title="Command blocks"><c:Switch IsChecked="{Binding CommandBlocks, Mode=TwoWay}" /></c:SettingRow>
             </StackPanel>
           </StackPanel>
         </c:Card>
 
         <c:Card Title="Automation" Icon="clock" Description="Let OMNIServers look after the server when you're not watching.">
-          <StackPanel Spacing="16">
+          <StackPanel Spacing="12">
             <c:SettingRow Title="Restart if it crashes" Hint="Waits a few seconds, then starts it again. Gives up after the limit below so a broken server doesn't loop forever.">
-              <ToggleSwitch IsChecked="{Binding RestartOnCrash, Mode=TwoWay}" OnContent="" OffContent="" />
+              <c:Switch IsChecked="{Binding RestartOnCrash, Mode=TwoWay}" />
             </c:SettingRow>
-            <c:SettingRow Title="Most restarts in 10 minutes" IsVisible="{Binding RestartOnCrash}"><NumericUpDown Value="{Binding MaxCrashRestarts, Mode=TwoWay}" Minimum="1" Maximum="20" FormatString="0" Width="110" /></c:SettingRow>
+            <c:SettingRow Title="Most restarts in 10 minutes" IsVisible="{Binding RestartOnCrash}"><NumericUpDown Value="{Binding MaxCrashRestarts, Mode=TwoWay}" Minimum="1" Maximum="20" FormatString="0" /></c:SettingRow>
             <c:SettingRow Title="Restart every day" Hint="Players get a one-minute warning in chat first. A fresh restart keeps big servers snappy.">
               <StackPanel Orientation="Horizontal" Spacing="10">
-                <TextBox Text="{Binding DailyRestartAt, Mode=TwoWay}" Width="80" HorizontalContentAlignment="Center" IsEnabled="{Binding DailyRestartOn}" />
-                <ToggleSwitch IsChecked="{Binding DailyRestartOn, Mode=TwoWay}" OnContent="" OffContent="" />
+                <TextBox Name="RestartTime" Classes="sm mono" AutomationProperties.Name="Time of the daily restart" Text="{Binding DailyRestartAt, Mode=TwoWay}" Width="90" VerticalAlignment="Center" TextAlignment="Center" IsEnabled="{Binding DailyRestartOn}" />
+                <c:Switch IsChecked="{Binding DailyRestartOn, Mode=TwoWay}" />
               </StackPanel>
             </c:SettingRow>
             <c:SettingRow Title="When the server starts" Hint="One command per line, sent once each time it finishes starting. For example: gamerule keepInventory true"><TextBox Text="{Binding OnStartText, Mode=TwoWay}" AcceptsReturn="True" MinHeight="64" MinWidth="260" /></c:SettingRow>
-            <c:SettingRow Title="Back up after every stop" Hint="A clean copy each time the server shuts down (not when it's only restarting)."><ToggleSwitch IsChecked="{Binding BackupOnStop, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
+            <c:SettingRow Title="Back up after every stop" Hint="A clean copy each time the server shuts down (not when it's only restarting)."><c:Switch IsChecked="{Binding BackupOnStop, Mode=TwoWay}" /></c:SettingRow>
             <c:SettingRow Title="Time Machine snapshots" Hint="{Binding SnapshotSummary}">
-              <ToggleSwitch IsChecked="{Binding SnapshotsOn, Mode=TwoWay}" OnContent="" OffContent="" />
+              <c:Switch IsChecked="{Binding SnapshotsOn, Mode=TwoWay}" />
             </c:SettingRow>
-            <StackPanel Spacing="16" IsVisible="{Binding SnapshotsOn}">
-              <c:SettingRow Title="Snapshot every (minutes)"><NumericUpDown Value="{Binding SnapshotMins, Mode=TwoWay}" Minimum="5" Maximum="1440" FormatString="0" Width="110" /></c:SettingRow>
-              <c:SettingRow Title="Keep every snapshot from the last (hours)"><NumericUpDown Value="{Binding SnapshotRecentHours, Mode=TwoWay}" Minimum="1" Maximum="168" FormatString="0" Width="110" /></c:SettingRow>
-              <c:SettingRow Title="Then keep one a day for (days)"><NumericUpDown Value="{Binding SnapshotDailyDays, Mode=TwoWay}" Minimum="1" Maximum="365" FormatString="0" Width="110" /></c:SettingRow>
+            <StackPanel Spacing="12" IsVisible="{Binding SnapshotsOn}">
+              <c:SettingRow Title="Snapshot every (minutes)"><NumericUpDown Value="{Binding SnapshotMins, Mode=TwoWay}" Minimum="5" Maximum="1440" FormatString="0" /></c:SettingRow>
+              <c:SettingRow Title="Keep every snapshot from the last (hours)"><NumericUpDown Value="{Binding SnapshotRecentHours, Mode=TwoWay}" Minimum="1" Maximum="168" FormatString="0" /></c:SettingRow>
+              <c:SettingRow Title="Then keep one a day for (days)"><NumericUpDown Value="{Binding SnapshotDailyDays, Mode=TwoWay}" Minimum="1" Maximum="365" FormatString="0" /></c:SettingRow>
             </StackPanel>
-            <c:SettingRow Title="Start with OMNIServers" Hint="Starts this server whenever OMNIServers opens."><ToggleSwitch IsChecked="{Binding AutoStartWithApp, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
+            <c:SettingRow Title="Start with OMNIServers" Hint="Starts this server whenever OMNIServers opens."><c:Switch IsChecked="{Binding AutoStartWithApp, Mode=TwoWay}" /></c:SettingRow>
           </StackPanel>
         </c:Card>
 
         <c:Card Title="Remote console (RCON)" Icon="terminal" IsVisible="{Binding IsJava}" Description="How OMNIServers talks to a server it didn't start itself, and how the Players tab works.">
           <StackPanel Spacing="10">
             <TextBlock Text="{Binding RconStatus}" Classes="dim" TextWrapping="Wrap" />
-            <Button Content="Set up RCON" Classes="ghost" HorizontalAlignment="Left" Command="{Binding EnableRconCommand}" />
+            <Button Content="Set up RCON" HorizontalAlignment="Left" Command="{Binding EnableRconCommand}" />
           </StackPanel>
         </c:Card>
 
         <c:Card Title="Expert: server.properties" Icon="file" IsVisible="{Binding ExpertMode}" Description="The raw file. Careful: online-mode=false lets anyone join under any name.">
           <StackPanel Spacing="8">
-            <TextBox Classes="mono" Text="{Binding RawProperties, Mode=TwoWay}" AcceptsReturn="True" MinHeight="220" MaxHeight="420" FontSize="12" />
-            <Button Content="Save file" Classes="ghost" HorizontalAlignment="Left" Command="{Binding SaveRawCommand}" />
+            <TextBox Classes="mono code" Text="{Binding RawProperties, Mode=TwoWay}" AcceptsReturn="True" MinHeight="220" MaxHeight="420" />
+            <Button Content="Save file" HorizontalAlignment="Left" Command="{Binding SaveRawCommand}" />
           </StackPanel>
         </c:Card>
 
@@ -137,11 +135,11 @@
       </StackPanel>
     </ScrollViewer>
 
-    <Border Grid.Row="1" Classes="panel" Padding="18,10" IsVisible="{Binding Dirty}" BorderBrush="{DynamicResource Cp.LineSoft}" BorderThickness="0,1,0,0">
+    <Border Grid.Row="1" Background="{DynamicResource Cp.Overlay}" Padding="18,10" IsVisible="{Binding Dirty}" BorderBrush="{DynamicResource Cp.LineSoft}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><c:ToneDot Tone="warn" /><TextBlock Text="You have unsaved changes." /></StackPanel>
-        <Button Grid.Column="1" Content="Discard" Classes="ghost" Command="{Binding DiscardCommand}" />
-        <Button Grid.Column="2" Content="Save changes" Classes="primary" Command="{Binding SaveCommand}" />
+        <Button Grid.Column="1" Content="Discard" Command="{Binding DiscardCommand}" />
+        <Button Grid.Column="2" Content="Save changes" Classes="primary" Classes.busy="{Binding SaveCommand.Running}" Command="{Binding SaveCommand}" />
       </Grid>
     </Border>
   </Grid>

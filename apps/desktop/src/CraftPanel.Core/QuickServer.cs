@@ -30,14 +30,15 @@ public static class QuickServer
         return new QuickPlan(mc, RamAdvisor.Recommend(RamKind.VanillaLike, Players, sys.SafeMaxMB), name, dir);
     }
 
-    public static async Task<(ServerRecord Record, Created Created)> CreateAsync(ServerStore store, string javaDefault, string baseDir,
+    public static async Task<(ServerRecord Record, Created Created)> CreateAsync(ServerStore store, string javaDefault, string baseDir, bool eulaAccepted,
         IProgress<ProvisionProgress>? progress, CancellationToken ct = default)
     {
+        Eula.Check(eulaAccepted);
         progress?.Report(new("fetch", "Finding the latest Minecraft…"));
         var versions = await Provisioner.ListVersionsAsync(Loader.Vanilla, ct);
         var plan = Plan(versions, SystemMemory.Current(), baseDir, store.All.Select(s => s.Name))
             ?? throw new ProvisionException("Couldn't find a Minecraft release to install.");
-        var created = await Provisioner.CreateAsync(new CreateSpec(Loader.Vanilla, plan.McVersion, null, plan.Dir, plan.Name, (uint)plan.RamMB, javaDefault), progress, ct);
+        var created = await Provisioner.CreateAsync(new CreateSpec(Loader.Vanilla, plan.McVersion, null, plan.Dir, plan.Name, (uint)plan.RamMB, javaDefault), eulaAccepted, progress, ct);
         Provisioner.ApplyStartingSettings(plan.Dir, false, Provisioner.PickFreePort(store.TakenPorts()), null, null, null, null, null);
         var rec = new ServerRecord
         {

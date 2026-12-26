@@ -24,7 +24,7 @@ public sealed class MapViewModel : ViewModelBase, IDisposable
         ConsentCommand = new AsyncCommand(ConsentAsync, () => Agreed);
         RestartCommand = new AsyncCommand(RestartAsync, () => _busy.Length == 0);
         OpenCommand = new RelayCommand(() => Dialogs.Current.OpenUrl(BlueMap.LocalUrl(_port)));
-        CopyLinkCommand = new RelayCommand(() => { Dialogs.Current.CopyText(LanLink); ToastService.Shared.Show("Map link copied", LanLink, "copy", "ok", null, 2); });
+        CopyLinkCommand = new RelayCommand(() => { Dialogs.Current.CopyText(LanLink); ToastService.Shared.Show("Map link copied", LanLink, "copy", "ok"); });
         Refresh();
         _ = PollAsync();
     }

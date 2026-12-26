@@ -3,6 +3,7 @@ using CraftPanel.App.Services;
 using CraftPanel.Core;
 using CraftPanel.Core.Adapters;
 using CraftPanel.Core.Help;
+using CraftPanel.Core.Network;
 
 namespace CraftPanel.App.ViewModels;
 
@@ -27,8 +28,9 @@ public sealed class MainViewModel : ViewModelBase
         AppServices.Processes.PlayerEvent += OnPlayerEvent;
         ShowOverviewCommand = new RelayCommand(ShowOverview);
         ShowSettingsCommand = new RelayCommand(ShowSettings);
+        PlayMinecraftCommand = new AsyncCommand(async () => { if (await UpdateFlow.EnsureLauncherAsync() && !OmniLauncherLink.IsRunning() && !OmniLauncherLink.Open()) ToastService.Shared.Error("OMNI Launcher didn't open."); });
         ShowHelpCommand = new RelayCommand(() => ShowHelp());
-        ShowShortcutsCommand = new RelayCommand(() => _ = Dialogs.Current.ConfirmAsync("Keyboard shortcuts", ShortcutsText, "Got it"));
+        ShowShortcutsCommand = new RelayCommand(() => _ = Dialogs.Current.ShowMessageAsync("Keyboard shortcuts", ShortcutsText));
         ReportIssueCommand = new RelayCommand(() =>
         {
             var crash = CraftPanel.Core.Diagnostics.ReportBuilder.RedactedTail(CraftPanel.App.Services.CrashLog.FilePath);
@@ -41,7 +43,17 @@ public sealed class MainViewModel : ViewModelBase
         AddExistingCommand = new AsyncCommand(AddExistingAsync);
     }
 
-    public ViewModelBase Content { get => _content; private set => Set(ref _content, value); }
+    public ViewModelBase Content
+    {
+        get => _content;
+        private set
+        {
+            var old = _content;
+            if (!Set(ref _content, value)) return;
+            if (value != Overview) Overview.ClearTicks();
+            (old as ServerDetailViewModel)?.Dispose();
+        }
+    }
     public bool OnOverview { get => _onOverview; private set => Set(ref _onOverview, value); }
     public bool SidebarCollapsed
     {
@@ -53,6 +65,8 @@ public sealed class MainViewModel : ViewModelBase
     public bool OnSettings { get => _onSettings; private set => Set(ref _onSettings, value); }
     public bool HasServers => Servers.Count > 0;
     public int RunningCount => Servers.Count(s => s.IsRunning);
+    public bool AnyRunning => RunningCount > 0;
+    public string RunningText => $"{RunningCount} server{(RunningCount == 1 ? "" : "s")} running";
 
     public ServerItemViewModel? Selected
     {
@@ -67,6 +81,7 @@ public sealed class MainViewModel : ViewModelBase
 
     public RelayCommand ShowOverviewCommand { get; }
     public RelayCommand ShowSettingsCommand { get; }
+    public AsyncCommand PlayMinecraftCommand { get; }
     public RelayCommand ShowHelpCommand { get; }
     public RelayCommand ShowShortcutsCommand { get; }
     public const string ShortcutsText = "Ctrl+N   New server\nCtrl+0   Overview\nCtrl+,   App settings\nCtrl+/   This list\nF1   Help\n\nIn the console: Up and Down step through earlier commands.";
@@ -96,7 +111,7 @@ public sealed class MainViewModel : ViewModelBase
         {
             case HelpActionKind.Section:
                 var target = Selected ?? Servers.FirstOrDefault();
-                if (target is null) { ToastService.Shared.Show("Make a server first", "Press New server at the bottom left.", "info", "warn"); return; }
+                if (target is null) { ToastService.Shared.Show("Make a server first", "Press New server at the top left.", "info", "warn"); return; }
                 if (Enum.TryParse<ServerSection>(a.Arg, out var sec)) Open(target.Id, sec);
                 break;
             case HelpActionKind.SettingsTab:
@@ -105,7 +120,7 @@ public sealed class MainViewModel : ViewModelBase
                 break;
             case HelpActionKind.Overview: ShowOverview(); break;
             case HelpActionKind.NewServer: NewServerCommand.Execute(null); break;
-            case HelpActionKind.Copy: Dialogs.Current.CopyText(a.Arg); ToastService.Shared.Show("Copied", a.Arg, "copy", "ok", null, 2); break;
+            case HelpActionKind.Copy: Dialogs.Current.CopyText(a.Arg); ToastService.Shared.Show("Copied", a.Arg, "copy", "ok"); break;
             case HelpActionKind.ReportProblem: _ = Dialogs.Current.ShowReportAsync(); break;
         }
     }
@@ -123,6 +138,7 @@ public sealed class MainViewModel : ViewModelBase
         _selected = null; Raise(nameof(Selected));
         OnOverview = false; OnSettings = true;
         Content = _settingsVm ??= new AppSettingsViewModel();
+        _settingsVm.RefreshPrivacy();   // answered on a server's Network page since the last visit
     }
 
     public void Open(Guid id, ServerSection? section = null)
@@ -139,8 +155,18 @@ public sealed class MainViewModel : ViewModelBase
         var records = AppServices.Store.All;
         foreach (var gone in Servers.Where(s => records.All(r => r.Id != s.Id)).ToList()) Servers.Remove(gone);
         foreach (var r in records)
-            if (Servers.All(s => s.Id != r.Id)) Servers.Add(new ServerItemViewModel(r));
-        Raise(nameof(HasServers)); Raise(nameof(RunningCount));
+            if (Servers.All(s => s.Id != r.Id))
+            {
+                var item = new ServerItemViewModel(r);
+                item.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(ServerItemViewModel.IsRunning)) { Raise(nameof(RunningCount)); Raise(nameof(AnyRunning)); Raise(nameof(RunningText)); }
+                    else if (e.PropertyName == nameof(ServerItemViewModel.OnlineCount)) Overview.Refresh();
+                    else if (e.PropertyName == nameof(ServerItemViewModel.Ticked)) Overview.TicksChanged();
+                };
+                Servers.Add(item);
+            }
+        Raise(nameof(HasServers)); Raise(nameof(RunningCount)); Raise(nameof(AnyRunning)); Raise(nameof(RunningText));
         if (_selected is not null && Servers.All(s => s.Id != _selected.Id)) ShowOverview();
         Overview.Refresh();
     }
@@ -157,35 +183,12 @@ public sealed class MainViewModel : ViewModelBase
         await AddFolderAsync(folder);
     }
 
-    /// <summary>Adds the server in <paramref name="folder"/> (picked or dropped): detect, confirm, repair, open.</summary>
+    /// <summary>Adds the server in <paramref name="folder"/> (picked or dropped): its window detects, names and adds it.</summary>
     public async Task AddFolderAsync(string folder)
     {
-        var result = await ServerDetector.DetectAsync(folder);
-        if (!result.Detected)
-        {
-            await Dialogs.Current.ShowMessageAsync("No server found", string.Join("\n", result.Warnings));
-            return;
-        }
-        var note = result.Warnings.Count > 0 ? "\n\n" + string.Join("\n", result.Warnings) : "";
-        var summary = $"{result.ServerType!.Value.Label()}{(result.McVersion is null ? "" : " " + result.McVersion)} — {string.Join(", ", result.Evidence)}{note}";
-        if (!await Dialogs.Current.ConfirmAsync("Add this server?", summary, "Add server")) return;
-        var rec = new ServerRecord
-        {
-            Name = Path.GetFileName(folder.TrimEnd('/', '\\')), Path = folder, ServerType = result.ServerType!.Value,
-            LaunchTarget = result.LaunchTarget!, McVersion = result.McVersion, JavaPath = result.Java?.Path ?? AppServices.Settings.DefaultJava,
-            RamMB = AppServices.Settings.DefaultRamMB,
-        };
-        if (rec.ServerType.IsGame())
-        {
-            var fix = GameServers.Fix(rec.ServerType, folder, rec.Name);
-            AppServices.Store.Add(rec);
-            Open(rec.Id);
-            var lines = fix.Done.Concat(fix.ToDo.Select(t => "To do: " + t)).ToList();
-            if (lines.Count > 0) await Dialogs.Current.ShowMessageAsync("Set up " + rec.ServerType.Label(), string.Join("\n\n", lines));
-            return;
-        }
-        AppServices.Store.Add(rec);
-        Open(rec.Id);
+        if (await Dialogs.Current.ShowAddServerAsync(folder) is not { } added) return;
+        Open(added.Id);
+        if (added.Notes.Count > 0) await Dialogs.Current.ShowMessageAsync("Set up " + added.Label, string.Join("\n\n", added.Notes));
     }
 
     void OnPlayerEvent(Core.Runtime.ServerRuntime rt, Core.Runtime.LiveEvent ev, int online)

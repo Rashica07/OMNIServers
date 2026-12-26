@@ -1,3 +1,4 @@
+using CraftPanel.App.Controls;
 using System.Collections.ObjectModel;
 using CraftPanel.App.Services;
 using CraftPanel.Core;
@@ -5,8 +6,9 @@ using CraftPanel.Core.Addons;
 
 namespace CraftPanel.App.ViewModels;
 
-public sealed class ModRow(string file, bool enabled, long size, string? managedTitle)
+public sealed class ModRow(string file, bool enabled, long size, string? managedTitle) : IRow
 {
+    string IRow.Key => DisplayName;
     public string File { get; } = file;
     public string DisplayName => System.IO.Path.GetFileName(File).Replace(".disabled", "");
     public bool Enabled { get; } = enabled;
@@ -24,7 +26,7 @@ public sealed class ModsViewModel : ViewModelBase
     public ObservableCollection<ModRow> Mods { get; } = [];
     public string FolderName => R.ServerType.UsesPlugins() ? "plugins" : "mods";
     public string Dir => Path.Combine(R.Path, FolderName);
-    public bool IsEmpty => Mods.Count == 0;
+    public bool IsEmpty => Mods.Count == 0 && !HasLoadError;
     public bool IsRunning => _server.IsRunning;
 
     public ModsViewModel(ServerItemViewModel server)
@@ -43,18 +45,27 @@ public sealed class ModsViewModel : ViewModelBase
     public AsyncCommand RemoveCommand { get; }
     public RelayCommand OpenFolderCommand { get; }
 
+    string _loadError = "";
+    public string LoadError { get => _loadError; private set { Set(ref _loadError, value); Raise(nameof(HasLoadError)); } }
+    public bool HasLoadError => _loadError.Length > 0;
+    public RelayCommand RetryCommand => new(Reload);
+
     public void Reload()
     {
-        Mods.Clear();
-        if (Directory.Exists(Dir))
+        Mods.Clear(); LoadError = "";
+        try
         {
-            var managed = ModrinthClient.Installed(R.Path).GroupBy(e => e.Filename, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Title, StringComparer.OrdinalIgnoreCase);   // the add-on list can name a file twice
-            foreach (var f in Directory.EnumerateFiles(Dir).Where(f => f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase)).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+            if (Directory.Exists(Dir))
             {
-                var name = Path.GetFileName(f).Replace(".disabled", "");
-                Mods.Add(new ModRow(f, !f.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase), new FileInfo(f).Length, managed.GetValueOrDefault(name)));
+                var managed = ModrinthClient.Installed(R.Path).GroupBy(e => e.Filename, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Title, StringComparer.OrdinalIgnoreCase);   // the add-on list can name a file twice
+                foreach (var f in Directory.EnumerateFiles(Dir).Where(f => f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase)).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+                {
+                    var name = Path.GetFileName(f).Replace(".disabled", "");
+                    Mods.Add(new ModRow(f, !f.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase), new FileInfo(f).Length, managed.GetValueOrDefault(name)));
+                }
             }
         }
+        catch (Exception e) { LoadError = e.Message; }
         Raise(nameof(IsEmpty));
     }
 
@@ -85,7 +96,7 @@ public sealed class ModsViewModel : ViewModelBase
         {
             var target = m.Enabled ? m.File + ".disabled" : m.File[..^".disabled".Length];
             File.Move(m.File, target);
-            if (IsRunning) ToastService.Shared.Show("Restart the server to apply", "", "info", "info", null, 3);
+            if (IsRunning) ToastService.Shared.Show("Restart the server to apply", "", "info", "info");
         }
         catch (Exception e) { ToastService.Shared.Error(e.Message); }
         Reload();

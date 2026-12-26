@@ -19,6 +19,9 @@ public sealed class ChatRowViewModel(ChatEntry e)
     public IBrush Avatar => IsBroadcast ? Brushes.Transparent : PlayerColors.For(Entry.Who);
     public string EventIcon => Entry.Kind switch { ChatKind.Join => "user-plus", ChatKind.Leave => "user", _ => "sparkle" };
     public string EventTone => Entry.Kind switch { ChatKind.Join => "ok", ChatKind.Advancement => "warn", _ => "idle" };
+    public bool IsJoin => Entry.Kind == ChatKind.Join;
+    public bool IsAdvancement => Entry.Kind == ChatKind.Advancement;
+    public string EventRest => " " + (Entry.Kind == ChatKind.Advancement ? $"made the advancement {Entry.Text}" : Entry.Text);
     public string EventText => Entry.Kind == ChatKind.Advancement ? $"{Entry.Who} made the advancement {Entry.Text}" : $"{Entry.Who} {Entry.Text}";
 }
 
@@ -40,8 +43,9 @@ public static class PlayerColors
     }
 }
 
-public sealed class OnlinePlayer(string name)
+public sealed class OnlinePlayer(string name, Avalonia.CornerRadius corners = default)
 {
+    public Avalonia.CornerRadius Corners { get; } = corners;
     public string Name { get; } = name;
     public string Initial => (Name.TrimStart('.', '*') is { Length: > 0 } n ? n[..1] : "?").ToUpperInvariant();
     public IBrush Avatar => PlayerColors.For(Name);

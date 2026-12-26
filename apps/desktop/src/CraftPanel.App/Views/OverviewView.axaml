@@ -1,78 +1,142 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CraftPanel.App.ViewModels"
+             xmlns:v="using:CraftPanel.App.Views"
              xmlns:c="using:CraftPanel.App.Controls"
              x:Class="CraftPanel.App.Views.OverviewView"
              x:DataType="vm:OverviewViewModel">
-  <ScrollViewer>
-    <StackPanel Margin="28,24" Spacing="20" MaxWidth="1000" HorizontalAlignment="Stretch">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="3">
-          <TextBlock Text="Overview" Classes="h1" />
-          <TextBlock Text="{Binding Greeting}" Classes="faint" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasServers}" VerticalAlignment="Center">
-          <Button Classes="ghost" Command="{Binding StartAllCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="play" Width="14" Height="14" /><TextBlock Text="Start all" /></StackPanel></Button>
-          <Button Classes="ghost" Command="{Binding StopAllCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="stop" Width="14" Height="14" /><TextBlock Text="Stop all" /></StackPanel></Button>
-        </StackPanel>
-      </Grid>
+  <!-- The numbers are in docs/design.md, section 7, and are the same on the Mac (OverviewView.swift, ServerCard.swift, WelcomeCard.swift). -->
+  <Panel>
+    <ScrollViewer Name="Scroll">
+      <Panel>
+        <!-- ===== no servers: three steps and one button that does them ===== -->
+        <Panel MinHeight="{Binding #Scroll.Viewport.Height}" IsVisible="{Binding Empty}">
+          <Border Classes="welcome" Margin="24" Padding="32" MaxWidth="480" VerticalAlignment="Center">
+            <StackPanel Spacing="20">
+              <Image Source="avares://CraftPanel/Assets/mark.png" Width="64" Height="64" />
+              <StackPanel Spacing="6">
+                <TextBlock Text="Host your own Minecraft world" Classes="display" FontSize="24" LetterSpacing="-0.48" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
+                <TextBlock Text="OMNIServers runs it on this computer. Friends join with one address." Classes="dim" TextAlignment="Center" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <Border Classes="step"><c:Icon Kind="plus" Width="16" Height="16" /></Border>
+                  <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center"><TextBlock Text="Create" FontSize="14" FontWeight="SemiBold" /><TextBlock Text="The latest Minecraft, with the right memory." Classes="dim small" TextWrapping="Wrap" /></StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <Border Classes="step"><c:Icon Kind="play" Width="16" Height="16" /></Border>
+                  <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center"><TextBlock Text="Start" FontSize="14" FontWeight="SemiBold" /><TextBlock Text="Java is installed for you if it is missing." Classes="dim small" TextWrapping="Wrap" /></StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <Border Classes="step"><c:Icon Kind="users" Width="16" Height="16" /></Border>
+                  <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center"><TextBlock Text="Share" FontSize="14" FontWeight="SemiBold" /><TextBlock Text="The Network tab shows what friends should type." Classes="dim small" TextWrapping="Wrap" /></StackPanel>
+                </Grid>
+              </StackPanel>
+              <c:Banner Classes="bad" Title="Couldn't create the server" Message="{Binding QuickError}" IsVisible="{Binding HasQuickError}" />
+              <c:Banner Classes="warn" Title="Nothing was created" Message="{x:Static vm:OverviewViewModel.RefusedText}" IsVisible="{Binding QuickRefused}" />
+              <v:EulaRow Accepted="{Binding QuickEula, Mode=TwoWay}" IsVisible="{Binding QuickIdle}" />
+              <StackPanel Spacing="8">
+                <Button Classes="primary" Classes.busy="{Binding QuickBusy}" HorizontalAlignment="Stretch" Command="{Binding QuickCreateCommand}" ToolTip.Tip="{Binding QuickTip}" ToolTip.ShowOnDisabled="True"><TextBlock Text="{Binding QuickWord}" /></Button>
+                <Button HorizontalAlignment="Stretch" Command="{Binding BrowseCommand}" Content="Choose a version, modpack or game mode" IsVisible="{Binding QuickIdle}" />
+                <Panel MinHeight="40" IsVisible="{Binding QuickBusy}"><TextBlock Text="{Binding QuickMessage}" Classes="dim small" TextAlignment="Center" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" /></Panel>
+              </StackPanel>
+              <Button Classes="link" HorizontalAlignment="Center" Command="{Binding PlayMinecraftCommand}" IsEnabled="{Binding QuickIdle}">
+                <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="cube" Width="14" Height="14" /><TextBlock Text="Play Minecraft with OMNI Launcher" Classes="dim" /></StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </Panel>
 
-      <!-- empty -->
-      <Border Classes="card" Padding="32" IsVisible="{Binding Empty}">
-        <StackPanel Spacing="16" HorizontalAlignment="Center" MaxWidth="460">
-          <Image Source="avares://CraftPanel/Assets/glyph.png" Width="64" Height="64" />
-          <TextBlock Text="Welcome to OMNIServers" Classes="h2" HorizontalAlignment="Center" />
-          <TextBlock Text="Run a Minecraft server on this computer in three steps." Classes="dim" TextWrapping="Wrap" TextAlignment="Center" />
-          <StackPanel Spacing="6" HorizontalAlignment="Stretch">
-            <TextBlock Text="1  Create a server. One click gets the latest Minecraft with the right amount of memory." Classes="dim" TextWrapping="Wrap" />
-            <TextBlock Text="2  Press Start. Java is installed for you if it is missing." Classes="dim" TextWrapping="Wrap" />
-            <TextBlock Text="3  Share the address. The Network tab shows what friends should type." Classes="dim" TextWrapping="Wrap" />
-          </StackPanel>
-          <StackPanel Spacing="10" IsVisible="{Binding QuickIdle}">
-            <Button Classes="primary lg" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding QuickCreateCommand}" Content="Create my server" />
-            <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding BrowseCommand}" Content="Choose a version, modpack or game mode" />
-          </StackPanel>
-          <StackPanel Spacing="8" IsVisible="{Binding QuickBusy}">
-            <ProgressBar IsIndeterminate="{Binding QuickIndeterminate}" Value="{Binding QuickValue}" Maximum="100" />
-            <TextBlock Text="{Binding QuickMessage}" Classes="dim small" HorizontalAlignment="Center" TextWrapping="Wrap" />
-          </StackPanel>
-          <TextBlock Text="{Binding QuickError}" IsVisible="{Binding HasQuickError}" Classes="bad small" TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
+        <StackPanel Name="Page" Spacing="24" MaxWidth="1180" Margin="32" IsVisible="{Binding HasServers}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Spacing="2">
+              <TextBlock Text="Overview" Classes="display" FontSize="32" LetterSpacing="-0.96" AutomationProperties.HeadingLevel="1" />
+              <TextBlock Text="{Binding Greeting}" Classes="dim" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding Several}" VerticalAlignment="Center">
+              <Button Classes="sm" Command="{Binding StartAllCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="play" Width="14" Height="14" /><TextBlock Text="Start all" /></StackPanel></Button>
+              <Button Classes="sm" Command="{Binding StopAllCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="stop" Width="14" Height="14" /><TextBlock Text="Stop all" /></StackPanel></Button>
+            </StackPanel>
+          </Grid>
 
-      <!-- stats -->
-      <UniformGrid Columns="4" IsVisible="{Binding HasServers}">
-        <Border Classes="card" Margin="0,0,8,0"><StackPanel Spacing="4"><TextBlock Text="Servers" Classes="label" /><TextBlock Text="{Binding Total}" Classes="h1" /></StackPanel></Border>
-        <Border Classes="card" Margin="4,0"><StackPanel Spacing="4"><TextBlock Text="Running" Classes="label" /><TextBlock Text="{Binding Running}" Classes="h1 ok" /></StackPanel></Border>
-        <Border Classes="card" Margin="4,0"><StackPanel Spacing="4"><TextBlock Text="Players online" Classes="label" /><TextBlock Text="{Binding PlayersOnline}" Classes="h1" /></StackPanel></Border>
-        <Border Classes="card" Margin="8,0,0,0"><StackPanel Spacing="4"><TextBlock Text="Memory in use" Classes="label" /><TextBlock Text="{Binding AllocatedText}" Classes="h1" /></StackPanel></Border>
-      </UniformGrid>
+          <c:Banner Classes="bad" Title="{Binding CrashTitle}" Message="{Binding CrashMessage}" IsVisible="{Binding HasCrashed}">
+            <Button Classes="sm" Content="See what happened" Command="{Binding SeeCrashCommand}" />
+          </c:Banner>
 
-      <ItemsControl ItemsSource="{Binding Servers}" IsVisible="{Binding HasServers}" Margin="0,0,-12,0">
-        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding GridColumns}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:ServerItemViewModel">
-            <Button Classes="servercard" Tag="noshake" Height="NaN" Padding="0" Margin="0,0,12,12" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch"
-                    Command="{Binding $parent[ItemsControl].((vm:OverviewViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}">
-              <Border Classes="servercardbody" Padding="18">
-                <StackPanel Spacing="10">
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <c:ToneDot Tone="{Binding Tone}" Margin="0,0,9,0" />
-                    <TextBlock Grid.Column="1" Text="{Binding Name}" Classes="h3" TextTrimming="CharacterEllipsis" />
-                    <c:Badge Grid.Column="2" Text="{Binding StatusText}" Tone="{Binding Tone}" />
+          <c:Block Least="170" Most="4">
+            <Border Classes="stat"><StackPanel Spacing="4" VerticalAlignment="Center"><TextBlock Text="Servers" Classes="label section" /><TextBlock Text="{Binding Total}" Classes="display" FontSize="26" /></StackPanel></Border>
+            <Border Classes="stat"><StackPanel Spacing="4" VerticalAlignment="Center"><TextBlock Text="Running" Classes="label section" /><TextBlock Text="{Binding Running}" Classes="display" FontSize="26" /></StackPanel></Border>
+            <Border Classes="stat"><StackPanel Spacing="4" VerticalAlignment="Center"><TextBlock Text="Players online" Classes="label section" /><TextBlock Text="{Binding PlayersOnline}" Classes="display" FontSize="26" /></StackPanel></Border>
+            <Border Classes="stat">
+              <StackPanel Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="Memory in use" Classes="label section" />
+                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
+                  <TextBlock Text="{Binding UsedGb}" Classes="display" FontSize="26" />
+                  <TextBlock Grid.Column="1" Text="{Binding OfTotalGb}" Classes="dim" VerticalAlignment="Center" />
+                  <ProgressBar Grid.Column="2" Margin="6,0,0,0" MinWidth="0" Maximum="1" Value="{Binding UsedShare}" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                </Grid>
+              </StackPanel>
+            </Border>
+          </c:Block>
+
+          <ItemsControl Name="Cards" ItemsSource="{Binding Servers}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><c:Block Least="260" Most="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ServerItemViewModel">
+                <!-- clicking the card opens the server too, but that is only a shortcut for the mouse; the button does the same -->
+                <Border Classes="servercard" Classes.ticked="{Binding Ticked}" Tapped="OnCardTapped" AutomationProperties.Name="{Binding Spoken}" AutomationProperties.ControlTypeOverride="Group">
+                  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" ColumnDefinitions="*,Auto">
+                    <DockPanel>
+                      <CheckBox DockPanel.Dock="Left" Margin="0,0,10,0" IsChecked="{Binding Ticked}" AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" IsVisible="{Binding $parent[ItemsControl].((vm:OverviewViewModel)DataContext).Several}" />
+                      <c:ToneDot DockPanel.Dock="Left" Tone="{Binding Tone}" Width="9" Height="9" Margin="0,0,10,0" />
+                      <c:Badge DockPanel.Dock="Right" Classes="state" Tone="{Binding Tone}" Text="{Binding Word}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Name}" Classes="cardtitle" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Details}" Classes="faint small" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,14,0,0" Spacing="14" IsVisible="{Binding IsRunning}">
+                      <SelectableTextBlock Text="{Binding Address}" Classes="mono dim small" HorizontalAlignment="Left" />
+                      <Grid ColumnDefinitions="*,*,*,*">
+                        <StackPanel Spacing="2"><TextBlock Text="Players" Classes="faint" FontSize="11" /><TextBlock Text="{Binding Players}" FontWeight="Medium" /></StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="Memory" Classes="faint" FontSize="11" /><TextBlock Text="{Binding RamNow}" FontWeight="Medium" /></StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="2"><TextBlock Text="CPU" Classes="faint" FontSize="11" /><TextBlock Text="{Binding CpuText}" FontWeight="Medium" /></StackPanel>
+                        <StackPanel Grid.Column="3" Spacing="2"><TextBlock Text="Uptime" Classes="faint" FontSize="11" /><TextBlock Text="{Binding Uptime}" FontWeight="Medium" /></StackPanel>
+                      </Grid>
+                    </StackPanel>
+                    <c:ButtonRow Name="Actions">
+                      <Button Classes="sm primary" Classes.busy="{Binding StartCommand.Running}" HorizontalAlignment="Stretch" Command="{Binding StartCommand}" IsVisible="{Binding !IsRunning}"><StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="play" Width="14" Height="14" IsVisible="{Binding !StartCommand.Running}" /><TextBlock Text="Start" /></StackPanel></Button>
+                      <Button Classes="sm" Classes.busy="{Binding Stopping}" HorizontalAlignment="Stretch" Command="{Binding StopCommand}" IsVisible="{Binding IsRunning}">
+                        <Panel>
+                          <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding !Stopping}"><c:Icon Kind="stop" Width="14" Height="14" /><TextBlock Text="Stop" /></StackPanel>
+                          <TextBlock Text="Stopping…" IsVisible="{Binding Stopping}" />
+                        </Panel>
+                      </Button>
+                      <Button Classes="sm" HorizontalAlignment="Stretch" Command="{Binding $parent[ItemsControl].((vm:OverviewViewModel)DataContext).OpenCommand}" CommandParameter="{Binding}"><TextBlock Text="{Binding OpenWord}" /></Button>
+                    </c:ButtonRow>
                   </Grid>
-                  <TextBlock Text="{Binding Subtitle}" Classes="faint" HorizontalAlignment="Left" />
-                  <Grid ColumnDefinitions="*,*,*">
-                    <StackPanel Spacing="2"><TextBlock Text="Players" Classes="label" /><TextBlock Text="{Binding OnlineCount}" FontWeight="SemiBold" HorizontalAlignment="Left" /></StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="Memory" Classes="label" /><TextBlock Text="{Binding RamUsedText}" FontWeight="SemiBold" HorizontalAlignment="Left" /></StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="2"><TextBlock Text="CPU" Classes="label" /><TextBlock Text="{Binding CpuText}" FontWeight="SemiBold" HorizontalAlignment="Left" /></StackPanel>
-                  </Grid>
-                </StackPanel>
-              </Border>
-            </Button>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </StackPanel>
-  </ScrollViewer>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Panel>
+    </ScrollViewer>
+
+    <!-- ===== what to do with the ticked servers. A notice comes up just above it ===== -->
+    <TransitioningContentControl Name="Bar" Content="{Binding Bar}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="14" ClipToBounds="False">
+      <TransitioningContentControl.PageTransition><v:ToastTransition /></TransitioningContentControl.PageTransition>
+      <TransitioningContentControl.ContentTemplate>
+        <DataTemplate DataType="vm:OverviewViewModel">
+          <Border Classes="bulkbar">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="{Binding TickedText}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.LiveSetting="Polite" />
+              <Button Classes="sm" Classes.busy="{Binding StartTickedCommand.Running}" Content="Start" Command="{Binding StartTickedCommand}" />
+              <Button Classes="sm" Classes.busy="{Binding StopTickedCommand.Running}" Content="Stop" Command="{Binding StopTickedCommand}" />
+              <Button Classes="sm" Classes.busy="{Binding BackUpTickedCommand.Running}" Content="Back up" Command="{Binding BackUpTickedCommand}" />
+              <Button Classes="square" Width="32" Height="32" Command="{Binding ClearTicksCommand}" ToolTip.Tip="Clear the selection"><c:Icon Kind="x" Width="16" Height="16" /></Button>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </TransitioningContentControl.ContentTemplate>
+    </TransitioningContentControl>
+  </Panel>
 </UserControl>

@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="using:CraftPanel.App.Services"
+             xmlns:c="using:CraftPanel.App.Controls"
+             x:Class="CraftPanel.App.Views.ToastView"
+             x:DataType="svc:ToastItem" ClipToBounds="False"
+             AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="{Binding Title}">
+  <!-- just UI's toast: a pill, 60 high, with a line at the bottom that runs out -->
+  <Border Background="{DynamicResource Cp.OverlayFill}" CornerRadius="30" MinHeight="60" BoxShadow="0 6 14 0 #47000000">
+    <Panel>
+      <Border CornerRadius="30" ClipToBounds="True">
+        <Border Name="Countdown" Height="3" VerticalAlignment="Bottom" Background="{DynamicResource Cp.Ink}" Opacity="0.5" RenderTransformOrigin="0%,50%" />
+      </Border>
+      <Border BorderBrush="{DynamicResource Cp.Line}" BorderThickness="1" CornerRadius="30" />
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" Margin="22,9,14,9">
+        <c:Icon Classes="toast" Classes.ok="{Binding IsOk}" Classes.warn="{Binding IsWarn}" Classes.bad="{Binding IsBad}" Kind="{Binding Icon}" Width="18" Height="18" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Title}" Classes="body" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Subtitle}" Classes="dim small" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasSubtitle}" />
+        </StackPanel>
+        <Button Grid.Column="2" Classes="sm" Content="Open chat" Click="OnOpenChat" IsVisible="{Binding HasServer}" />
+        <Button Grid.Column="3" Classes="square" Click="OnClose" ToolTip.Tip="Close this notice"><c:Icon Kind="x" Width="14" Height="14" /></Button>
+      </Grid>
+    </Panel>
+  </Border>
+</UserControl>

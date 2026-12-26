@@ -7,29 +7,50 @@ using CraftPanel.Core.Security;
 
 namespace CraftPanel.App.ViewModels;
 
-public enum SettingsTab { General, Account, Java, Backups, Diagnostics, About }
+public enum SettingsTab { General, Privacy, Account, Updates, Java, Backups, Diagnostics, About }
 
 public sealed class SettingsTabItem(SettingsTab tab, Action<SettingsTab> select) : ViewModelBase
 {
     bool _active;
     public SettingsTab Tab { get; } = tab;
     public string Label => Tab.ToString();
-    public string Icon => Tab switch { SettingsTab.General => "sliders", SettingsTab.Account => "user", SettingsTab.Java => "cpu", SettingsTab.Backups => "archive", SettingsTab.Diagnostics => "activity", _ => "info" };
+    public string Icon => Tab switch { SettingsTab.General => "sliders", SettingsTab.Privacy => "shield", SettingsTab.Account => "user", SettingsTab.Updates => "download", SettingsTab.Java => "cpu", SettingsTab.Backups => "archive", SettingsTab.Diagnostics => "activity", _ => "info" };
     public bool IsActive { get => _active; set => Set(ref _active, value); }
     public RelayCommand SelectCommand { get; } = new(() => select(tab));
 }
 
-public sealed class ThemeChoice(string name, string label, Palette pal, bool locked) : ViewModelBase
+/// <summary>Dark or Light, drawn as a tiny window in the accent that is chosen now.</summary>
+public sealed class ThemeChoice(string name, Action<ThemeChoice> pick) : ViewModelBase
 {
-    bool _selected;
+    bool _selected; Palette _look = Palette.Make(name);
     public string Name { get; } = name;
-    public string Label { get; } = label;
-    public Avalonia.Media.IBrush Bg { get; } = Brush(pal.Bg);
-    public Avalonia.Media.IBrush Surface { get; } = Brush(pal.Surface2);
-    public Avalonia.Media.IBrush Accent { get; } = Brush(pal.Accent);
-    public bool Locked { get; } = locked;
+    public string Label { get; } = char.ToUpper(name[0]) + name[1..];
+    public Palette Look { get => _look; set => Set(ref _look, value); }
     public bool Selected { get => _selected; set => Set(ref _selected, value); }
-    static Avalonia.Media.IBrush Brush(uint rgb) => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+    public RelayCommand PickCommand => new(() => pick(this));
+}
+
+public sealed class AccentChoice(Accent accent, Action<AccentChoice> pick) : ViewModelBase
+{
+    bool _selected; AccentShades _shades = accent.Dark;
+    public string Name => accent.Name;
+    public string Label => accent.Label;
+    public AccentShades Shades { get => _shades; private set => Set(ref _shades, value); }
+    public bool Selected { get => _selected; set => Set(ref _selected, value); }
+    public RelayCommand PickCommand => new(() => pick(this));
+    public void Show(string theme, string chosen) { Shades = theme == "light" ? accent.Light : accent.Dark; Selected = accent.Name == chosen; }
+}
+
+public sealed class JavaChoice(uint feature) : ViewModelBase
+{
+    bool _installing, _installed = JavaInstaller.InstalledPath(feature) is not null;
+    public uint Feature { get; } = feature;
+    public string Title => $"Java {Feature}";
+    public bool Installing { get => _installing; set => Set(ref _installing, value); }
+    /// <summary>The copy OMNIServers installed is there, so the row offers to remove it instead.</summary>
+    public bool Installed { get => _installed; private set { Set(ref _installed, value); Raise(nameof(NotInstalled)); } }
+    public bool NotInstalled => !_installed;
+    public void Look() => Installed = JavaInstaller.InstalledPath(Feature) is not null;
 }
 
 public sealed class RuntimeRow(JavaInfo info) { public string Title { get; } = $"Java {info.Major}"; public string Path { get; } = info.Path; public string Raw { get; } = info.Raw; }
@@ -49,6 +70,7 @@ public sealed class AppSettingsViewModel : ViewModelBase
 
     public ObservableCollection<SettingsTabItem> Tabs { get; } = [];
     public ObservableCollection<ThemeChoice> Themes { get; } = [];
+    public ObservableCollection<AccentChoice> Accents { get; } = [];
     public ObservableCollection<RuntimeRow> Runtimes { get; } = [];
     public ObservableCollection<CheckRow> Checks { get; } = [];
     AppSettings S => AppServices.Settings;
@@ -61,6 +83,7 @@ public sealed class AppSettingsViewModel : ViewModelBase
         {
             S.LightMode = CraftPanel.Core.Performance.LightMode.Name((CraftPanel.Core.Performance.LightSetting)Math.Clamp(value, 0, 2));
             S.Save(); Raise(nameof(LightIndex)); Raise(nameof(LightStatus));
+            Palette.ApplyChosen(Avalonia.Application.Current!, S);   // the glass goes or comes back right away
         }
     }
     /// <summary>What Light mode is doing on this PC right now, and why.</summary>
@@ -77,8 +100,8 @@ public sealed class AppSettingsViewModel : ViewModelBase
     public AppSettingsViewModel()
     {
         foreach (var t in Enum.GetValues<SettingsTab>()) Tabs.Add(new SettingsTabItem(t, Select));
-        foreach (var n in Palette.Names) Themes.Add(new ThemeChoice(n, char.ToUpper(n[0]) + n[1..], Palette.ByName(n), false));
-        SelectTheme = new RelayCommand(o => { if (o is ThemeChoice t) ApplyTheme(t); });
+        foreach (var n in Palette.Themes) Themes.Add(new ThemeChoice(n, t => SetLook(t.Name, Look.Accent)));
+        foreach (var a in Palette.AllAccents) Accents.Add(new AccentChoice(a, x => SetLook(Look.Theme, x.Name)));
         InstallJavaCommand = new AsyncCommand(InstallJavaAsync);
         RemoveJavaCommand = new AsyncCommand(RemoveJavaAsync);
         RefreshJavaCommand = new AsyncCommand(RefreshJavaAsync);
@@ -88,7 +111,7 @@ public sealed class AppSettingsViewModel : ViewModelBase
         ReportProblemCommand = new AsyncCommand(() => Dialogs.Current.ShowReportAsync());
         SetPinCommand = new AsyncCommand(SetPinAsync);
         RemovePinCommand = new AsyncCommand(RemovePinAsync);
-        CopyCommand = new RelayCommand(o => { if (o is string s) { Dialogs.Current.CopyText(s); ToastService.Shared.Show("Copied", "", "copy", "ok", null, 2); } });
+        CopyCommand = new RelayCommand(o => { if (o is string s) { Dialogs.Current.CopyText(s); ToastService.Shared.Show("Copied", "", "copy", "ok"); } });
         OpenDataCommand = new RelayCommand(() => Dialogs.Current.OpenFolder(AppPaths.DataDir));
         OpenDiscordCommand = new RelayCommand(() => Dialogs.Current.OpenUrl("https://discord.gg/SQwCjE38Jt"));
         OpenSourceCommand = new RelayCommand(() => Dialogs.Current.OpenUrl("https://github.com/Rashica07/OMNIServers"));
@@ -97,6 +120,21 @@ public sealed class AppSettingsViewModel : ViewModelBase
         MarkTheme();
         _ = RefreshJavaAsync();
     }
+
+    // ---- opening servers to the internet ------------------------------------------------------
+
+    /// <summary>The answer to "open this server to the internet?", and the way back from it.</summary>
+    public bool TunnelAllowed { get => TunnelPermission.Shared.State.Allowed == true; set { TunnelPermission.Shared.Set(value); RefreshTunnel(); } }
+    public string TunnelStatus => TunnelPermission.Shared.Status;
+    public bool HasTunnelAnswer => TunnelPermission.Shared.HasAnswer;
+    public RelayCommand AskTunnelAgainCommand => new(() => { TunnelPermission.Shared.Forget(); RefreshTunnel(); });
+    public void RefreshTunnel() { Raise(nameof(TunnelAllowed)); Raise(nameof(TunnelStatus)); Raise(nameof(HasTunnelAnswer)); }
+
+    // ---- privacy: every question the app asks, and what was answered ---------------------------
+
+    public string DownloadStatus => CreatePermission.Status(CreatePermission.Allowed(S), AppServices.Store.All.Count > 0);
+    /// <summary>What may have changed elsewhere since the page was last on screen.</summary>
+    public void RefreshPrivacy() { RefreshTunnel(); Raise(nameof(DownloadStatus)); Raise(nameof(AutoCheckUpdates)); }
 
     // ---- updates ---------------------------------------------------------------------------
 
@@ -150,6 +188,8 @@ public sealed class AppSettingsViewModel : ViewModelBase
 
     public SettingsTab Tab => _tab;
     public bool IsGeneral => _tab == SettingsTab.General;
+    public bool IsPrivacy => _tab == SettingsTab.Privacy;
+    public bool IsUpdates => _tab == SettingsTab.Updates;
     public bool IsAccount => _tab == SettingsTab.Account;
     public bool IsJava => _tab == SettingsTab.Java;
     public bool IsBackups => _tab == SettingsTab.Backups;
@@ -160,7 +200,8 @@ public sealed class AppSettingsViewModel : ViewModelBase
     {
         _tab = t;
         foreach (var x in Tabs) x.IsActive = x.Tab == t;
-        foreach (var n in new[] { nameof(IsGeneral), nameof(IsAccount), nameof(IsJava), nameof(IsBackups), nameof(IsDiagnostics), nameof(IsAbout) }) Raise(n);
+        foreach (var n in new[] { nameof(IsGeneral), nameof(IsPrivacy), nameof(IsUpdates), nameof(IsAccount), nameof(IsJava), nameof(IsBackups), nameof(IsDiagnostics), nameof(IsAbout) }) Raise(n);
+        if (t == SettingsTab.Privacy) RefreshPrivacy();
         if (t == SettingsTab.Diagnostics && Checks.Count == 0) _ = RunChecksAsync();
     }
 
@@ -177,16 +218,21 @@ public sealed class AppSettingsViewModel : ViewModelBase
     public string ChatName { get => S.ChatName; set { S.ChatName = value; S.Save(); Raise(); Raise(nameof(ChatNameHint)); } }
     public string ChatNameHint => $"Messages you send from the Chat tab show in-game as <{S.EffectiveChatName}> …";
     public bool Expert { get => S.ExpertMode; set { S.ExpertMode = value; S.Save(); Raise(); } }
-    public RelayCommand SelectTheme { get; }
+    (string Theme, string Accent) Look => Palette.Resolve(S.Theme, S.Accent);
 
-    void ApplyTheme(ThemeChoice t)
+    void SetLook(string theme, string accent)
     {
-        S.Theme = t.Name; S.Save();
-        Palette.ByName(t.Name).Apply(Avalonia.Application.Current!);
+        S.Theme = theme; S.Accent = accent; S.Save();
+        Palette.ApplyChosen(Avalonia.Application.Current!, S);
         MarkTheme();
     }
 
-    void MarkTheme() { foreach (var t in Themes) t.Selected = t.Name == S.Theme; }
+    void MarkTheme()
+    {
+        var (theme, accent) = Look;
+        foreach (var t in Themes) { t.Selected = t.Name == theme; t.Look = Palette.Make(t.Name, accent); }
+        foreach (var a in Accents) a.Show(theme, accent);
+    }
 
     // ---- account ---------------------------------------------------------------------------
 
@@ -201,7 +247,7 @@ public sealed class AppSettingsViewModel : ViewModelBase
     async Task SetPinAsync()
     {
         if (LockSet && !await CheckPinAsync("Enter your current PIN")) return;
-        var pin = await Dialogs.Current.PromptAsync(LockSet ? "New PIN" : "Set a PIN", "PIN or password (4+ characters)", null, "Save");
+        var pin = await Dialogs.Current.PromptAsync(LockSet ? "New PIN" : "Set a PIN", "PIN or password (4+ characters)", null, "Save", secret: true);
         if (pin is null) return;
         try { await Task.Run(() => AppServices.Lock.Set(pin)); LockMessage = "OMNIServers will ask for it each time it opens."; Raise(nameof(LockSet)); }
         catch (Exception e) { LockMessage = e.Message; }
@@ -215,7 +261,7 @@ public sealed class AppSettingsViewModel : ViewModelBase
 
     async Task<bool> CheckPinAsync(string title)
     {
-        var pin = await Dialogs.Current.PromptAsync(title, "PIN", null, "Continue");
+        var pin = await Dialogs.Current.PromptAsync(title, "PIN", null, "Continue", secret: true);
         if (pin is null) return false;
         if (await Task.Run(() => AppServices.Lock.Verify(pin))) return true;
         LockMessage = "That PIN isn't right."; return false;
@@ -225,24 +271,40 @@ public sealed class AppSettingsViewModel : ViewModelBase
 
     public string JavaMessage { get => _javaMsg; private set { Set(ref _javaMsg, value); Raise(nameof(HasJavaMessage)); } }
     public bool HasJavaMessage => _javaMsg.Length > 0;
-    public uint[] Features => JavaInstaller.Features;
+    public IReadOnlyList<JavaChoice> Features { get; } = [.. JavaInstaller.Features.Select(f => new JavaChoice(f))];
     public AsyncCommand InstallJavaCommand { get; }
     public AsyncCommand RemoveJavaCommand { get; }
     public AsyncCommand RefreshJavaCommand { get; }
+    bool _javaLoading = true, _javaFailed;
+    string _javaListError = "";
+    /// <summary>The list of Java found on this PC: looking, found none, or couldn't look.</summary>
+    public bool JavaLoading { get => _javaLoading; private set { Set(ref _javaLoading, value); Raise(nameof(NoJava)); } }
+    public string JavaListError { get => _javaListError; private set { _javaListError = value; _javaFailed = value.Length > 0; Raise(); Raise(nameof(HasJavaListError)); Raise(nameof(NoJava)); } }
+    public bool HasJavaListError => _javaFailed;
+    public bool NoJava => !_javaLoading && !_javaFailed && Runtimes.Count == 0;
+    /// <summary>Where the list comes from; tests give their own.</summary>
+    public static Func<Task<List<JavaInfo>>> ListJava { get; set; } = () => JavaProbe.ListRuntimesAsync();
 
     async Task RefreshJavaAsync()
     {
-        var list = await JavaProbe.ListRuntimesAsync();
-        Ui.Post(() => { Runtimes.Clear(); foreach (var r in list) Runtimes.Add(new RuntimeRow(r)); JavaMessage = list.Count == 0 ? "No Java found on this PC." : ""; });
+        JavaLoading = true; JavaListError = "";
+        try
+        {
+            var list = await ListJava();
+            Ui.Post(() => { Runtimes.Clear(); foreach (var r in list) Runtimes.Add(new RuntimeRow(r)); foreach (var f in Features) f.Look(); JavaLoading = false; });
+        }
+        catch (Exception e) { Ui.Post(() => { Runtimes.Clear(); JavaListError = e.Message; JavaLoading = false; }); }
     }
 
     async Task InstallJavaAsync(object? p)
     {
         if (p is not uint f) return;
+        var row = Features.First(x => x.Feature == f); row.Installing = true;
         var last = "";
         var progress = new Progress<ProvisionProgress>(pp => { if (pp.Stage != last) { last = pp.Stage; JavaMessage = pp.Message; } });
         try { await JavaInstaller.InstallAsync(f, progress); JavaMessage = $"Java {f} installed."; }
         catch (Exception e) { JavaMessage = e.Message; }
+        finally { row.Installing = false; }
         await RefreshJavaAsync();
     }
 
@@ -273,17 +335,27 @@ public sealed class AppSettingsViewModel : ViewModelBase
     public AsyncCommand RunChecksCommand { get; }
     public AsyncCommand ReportProblemCommand { get; }
 
+    string _checkError = "";
+    public string CheckError { get => _checkError; private set { Set(ref _checkError, value); Raise(nameof(HasCheckError)); Raise(nameof(NoChecks)); } }
+    public bool HasCheckError => _checkError.Length > 0;
+    public bool NoChecks => !_checking && _checkError.Length == 0 && Checks.Count == 0;
+
+    /// <summary>The health check asks a few servers whether they answer. A test puts its own here.</summary>
+    public static Func<string, Task<List<DoctorCheck>>> RunDoctor { get; set; } = dir => Doctor.RunAsync(dir);
+
     async Task RunChecksAsync()
     {
-        Checking = true;
-        try { var r = await Doctor.RunAsync(AppPaths.DefaultServersDir); Ui.Post(() => { Checks.Clear(); foreach (var c in r) Checks.Add(new CheckRow(c)); }); }
-        finally { Checking = false; }
+        Checking = true; CheckError = "";
+        try { var r = await RunDoctor(AppPaths.DefaultServersDir); Ui.Post(() => { Checks.Clear(); foreach (var c in r) Checks.Add(new CheckRow(c)); Raise(nameof(NoChecks)); }); }
+        catch (Exception e) { CheckError = e.Message; }
+        finally { Checking = false; Raise(nameof(NoChecks)); }
     }
 
     // ---- about -----------------------------------------------------------------------------
 
     public static string CurrentVersion => typeof(AppSettingsViewModel).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "2.6.0";
     public string Version => CurrentVersion;
+    public string VersionLine => $"Version {CurrentVersion} · {(OperatingSystem.IsWindows() ? "Windows" : "Linux")}";
     public string DataFolder => AppPaths.DataDir;
     public RelayCommand OpenDataCommand { get; }
     public RelayCommand OpenServersCommand { get; }

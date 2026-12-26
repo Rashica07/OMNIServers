@@ -30,9 +30,10 @@ public static class Modpacks
     public static Uri? DownloadAllowed(string s) =>
         Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme == "https" && AllowedHosts.Contains(u.Host) ? u : null;
 
-    public static async Task<Created> CreateAsync(string projectId, string dir, string name, uint ramMB, string? javaPath, ISet<int> takenPorts,
+    public static async Task<Created> CreateAsync(string projectId, string dir, string name, uint ramMB, string? javaPath, ISet<int> takenPorts, bool eulaAccepted,
         IProgress<ProvisionProgress>? progress = null, CancellationToken ct = default)
     {
+        Eula.Check(eulaAccepted);
         Directory.CreateDirectory(dir);
         if (Directory.EnumerateFileSystemEntries(dir).Any()) throw new ProvisionException("That folder isn't empty — pick a fresh folder for a new server.");
         var java = string.IsNullOrEmpty(javaPath) ? "java" : javaPath;
@@ -78,7 +79,7 @@ public static class Modpacks
                 Loader.Fabric => await Provisioner.DownloadFabric(spec, dir, progress, ct),
                 _ => await Provisioner.RunInstaller(spec, dir, java, progress, ct),
             };
-            File.WriteAllText(Path.Combine(dir, "eula.txt"), "# Accepted via OMNIServers — https://aka.ms/MinecraftEULA\neula=true\n");
+            Eula.Write(dir);
 
             var wanted = index["files"]!.AsArray().Where(f => f!["env"]?["server"]?.GetValue<string>() != "unsupported").ToList();
             for (var i = 0; i < wanted.Count; i++)

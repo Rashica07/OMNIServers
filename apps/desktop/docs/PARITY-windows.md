@@ -40,5 +40,5 @@ for real, plus a zip fixture), the tray icon, and rendering under CrossOver/Wine
 
 ## Dependencies (NuGet)
 Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent (app); xunit.v3, Avalonia.Headless.XUnit, Avalonia.Skia,
-Microsoft.NET.Test.Sdk, xunit.runner.visualstudio (tests only). Fonts/icons: Space Grotesk (OFL), Lucide (ISC).
+Microsoft.NET.Test.Sdk, xunit.runner.visualstudio (tests only). Fonts/icons: Allo (OFL), Lucide (ISC).
 Build downloads the .NET Windows runtime packs from NuGet.

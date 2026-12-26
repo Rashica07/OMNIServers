@@ -50,7 +50,7 @@ public sealed class PortRulesViewModel : ViewModelBase
         RebuildChips();
         AddRuleCommand = new RelayCommand(() => { Rules.Add(NewRow(new(PortProtocol.Tcp, 25565, ""))); Recheck(); });
         ApplyCommand = new AsyncCommand(ApplyAsync, () => !_busy && CanApply);
-        CopyCommand = new RelayCommand(() => { Dialogs.Current.CopyText(string.Join("\n", Commands)); ToastService.Shared.Show("Commands copied", "Run them in an administrator terminal.", "copy", "ok", null, 3); });
+        CopyCommand = new RelayCommand(() => { Dialogs.Current.CopyText(string.Join("\n", Commands)); ToastService.Shared.Show("Commands copied", "Run them in an administrator terminal.", "copy", "ok"); });
         SavePresetCommand = new RelayCommand(SavePreset, () => _presetName.Trim().Length > 0 && Rules.Count > 0);
         DeletePresetCommand = new RelayCommand(DeletePreset, () => _saved.Any(p => p.Id == _activeId));
         PickDefault();

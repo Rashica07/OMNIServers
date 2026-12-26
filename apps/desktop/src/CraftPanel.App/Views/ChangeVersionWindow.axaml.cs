@@ -11,5 +11,7 @@ public partial class ChangeVersionWindow : Window
     {
         DataContext = vm;
         vm.RequestClose += () => Avalonia.Threading.Dispatcher.UIThread.Post(Close);
+        // half way through, the jar is being replaced: it closes when that is done
+        Closing += (_, e) => { if (vm.Busy && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true; };
     }
 }

@@ -6,8 +6,8 @@
         xmlns:svc="using:CraftPanel.App.Services"
         x:Class="CraftPanel.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="OMNIServers" Width="1180" Height="780" MinWidth="860" MinHeight="580"
-        Icon="avares://CraftPanel/Assets/icon.png">
+        Title="OMNIServers" Width="1180" Height="780" MinWidth="900" MinHeight="600"
+        Background="{DynamicResource Cp.Backdrop}" Icon="avares://CraftPanel/Assets/icon.png">
   <Window.KeyBindings>
     <KeyBinding Gesture="F1" Command="{Binding ShowHelpCommand}" />
     <KeyBinding Gesture="Ctrl+N" Command="{Binding NewServerCommand}" />
@@ -15,132 +15,145 @@
     <KeyBinding Gesture="Ctrl+OemComma" Command="{Binding ShowSettingsCommand}" />
     <KeyBinding Gesture="Ctrl+OemQuestion" Command="{Binding ShowShortcutsCommand}" />
   </Window.KeyBindings>
+  <Window.Resources>
+    <!-- the right-click menu of a server, the same in both widths of the sidebar -->
+    <ContextMenu x:Key="ServerMenu" x:DataType="vm:ServerItemViewModel">
+      <MenuItem Header="Start" Command="{Binding StartCommand}" IsVisible="{Binding !IsRunning}" />
+      <MenuItem Header="Stop" Command="{Binding StopCommand}" IsVisible="{Binding IsRunning}" />
+      <MenuItem Header="Open" Click="OnServerMenuOpen" />
+      <MenuItem Header="Move to OMNIHost…" Click="OnServerMenuMove" IsVisible="{Binding CanMoveToOmniHost}" IsEnabled="{Binding CanStart}" />
+      <Separator />
+      <MenuItem Header="Show folder" Click="OnServerMenuFolder" />
+      <MenuItem Header="Copy folder path" Click="OnServerMenuCopyPath" />
+      <Separator />
+      <MenuItem Classes="danger" Header="Remove from OMNIServers…" Click="OnServerMenuRemove" IsEnabled="{Binding CanStart}" />
+    </ContextMenu>
+  </Window.Resources>
   <Window.DataTemplates>
     <DataTemplate DataType="vm:OverviewViewModel"><v:OverviewView /></DataTemplate>
     <DataTemplate DataType="vm:ServerDetailViewModel"><v:ServerDetailView /></DataTemplate>
     <DataTemplate DataType="vm:AppSettingsViewModel"><v:AppSettingsView /></DataTemplate>
   </Window.DataTemplates>
 
-  <Grid x:Name="Root" ColumnDefinitions="256,1,*">
-    <!-- ============ icon rail (sidebar shrunk) ============ -->
-    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{DynamicResource Cp.Surface}" IsVisible="{Binding SidebarCollapsed}">
-      <Button Grid.Row="0" Classes="ghost" HorizontalAlignment="Center" Margin="0,14,0,8" Padding="8" Command="{Binding ToggleSidebarCommand}" ToolTip.Tip="Show the full sidebar"><c:Icon Kind="chevron-right" /></Button>
-      <StackPanel Grid.Row="1" Spacing="10" Margin="0,0,0,10">
-        <Button Classes="primary" Width="52" Height="52" HorizontalAlignment="Center" Command="{Binding NewServerCommand}" ToolTip.Tip="New server"><c:Icon Kind="plus" Width="22" Height="22" /></Button>
-        <RadioButton GroupName="rail" Classes="nav" Width="52" Height="52" HorizontalAlignment="Center" HorizontalContentAlignment="Center" IsChecked="{Binding OnOverview, Mode=OneWay}" Command="{Binding ShowOverviewCommand}" ToolTip.Tip="Overview"><c:Icon Kind="gauge" Width="22" Height="22" /></RadioButton>
-      </StackPanel>
-      <Border Grid.Row="2" Classes="rule" Margin="14,0" />
-      <ListBox Grid.Row="3" Classes="plain" ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected, Mode=TwoWay}" Margin="0,8" HorizontalAlignment="Center" AutoScrollToSelectedItem="False">
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:ServerItemViewModel">
-            <Grid Width="52" Height="52" Background="Transparent" ToolTip.Tip="{Binding Subtitle}">
-              <Border CornerRadius="12" Background="{DynamicResource Cp.Surface2}">
-                <TextBlock Text="{Binding Initial}" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-              <c:ToneDot Tone="{Binding Tone}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,4,4" />
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-      <RadioButton Grid.Row="4" GroupName="rail" Classes="nav" Width="52" Height="52" Margin="0,8,0,14" HorizontalAlignment="Center" HorizontalContentAlignment="Center" IsChecked="{Binding OnSettings, Mode=OneWay}" Command="{Binding ShowSettingsCommand}" ToolTip.Tip="OMNIServers settings"><c:Icon Kind="gear" Width="22" Height="22" /></RadioButton>
-    </Grid>
+  <Panel>
+    <!-- the picture behind the glass (nothing when glass is off) -->
+    <Border Background="{DynamicResource Cp.Picture}" IsHitTestVisible="False" />
 
-    <!-- ============ sidebar ============ -->
-    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{DynamicResource Cp.Surface}" IsVisible="{Binding SidebarExpanded}">
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,16,10,10">
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <Image Source="avares://CraftPanel/Assets/glyph.png" Width="26" Height="26" />
-          <TextBlock Text="OMNIServers" Classes="h2" VerticalAlignment="Center" />
+  <!-- 14 to the window's edge and 9 between the panes, the same as on the Mac -->
+  <Grid x:Name="Root" ColumnDefinitions="Auto,9,*" Margin="14">
+    <!-- ============ the sidebar as a strip of icons: the same groups in the same order ============ -->
+    <!-- One pane whose width glides; what is in it keeps its own width and is cut off while the pane moves -->
+    <Border x:Name="Side" Classes="pane sidebar" ClipToBounds="True" Width="250">
+      <Panel>
+      <Grid RowDefinitions="Auto,*,Auto" Width="74" HorizontalAlignment="Left" IsVisible="{Binding SidebarCollapsed}">
+        <StackPanel Spacing="14" Margin="0,14,0,10">
+          <Button Classes="square" HorizontalAlignment="Center" Command="{Binding ToggleSidebarCommand}" ToolTip.Tip="Show the full sidebar"><c:Icon Kind="panel-left" Width="16" Height="16" /></Button>
+          <Button Classes="primary" Width="52" Padding="0" HorizontalAlignment="Center" Command="{Binding NewServerCommand}" ToolTip.Tip="New server" AutomationProperties.Name="New server"><c:Icon Kind="plus" Width="18" Height="18" /></Button>
         </StackPanel>
-        <Button Grid.Column="1" Classes="ghost" Padding="6" Command="{Binding ToggleSidebarCommand}" ToolTip.Tip="Shrink the sidebar to icons"><c:Icon Kind="chevron-left" /></Button>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden">
+          <StackPanel Spacing="14" Margin="0,4" HorizontalAlignment="Center">
+            <c:SideList>
+              <c:SideRow Classes="rail" Icon="gauge" Text="Overview" On="{Binding OnOverview}" Command="{Binding ShowOverviewCommand}" ToolTip.Tip="Overview" />
+              <c:SideRow Classes="rail" Icon="cube" Text="Play Minecraft" Command="{Binding PlayMinecraftCommand}" ToolTip.Tip="Play Minecraft: Open OMNI Launcher" />
+            </c:SideList>
+            <ListBox Classes="plain servers" ContextRequested="OnServerMenu" ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected, Mode=TwoWay}" IsVisible="{Binding HasServers}" AutoScrollToSelectedItem="False" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+              <ListBox.ItemsPanel><ItemsPanelTemplate><c:SideList /></ItemsPanelTemplate></ListBox.ItemsPanel>
+              <ListBox.Styles><Style Selector="ListBoxItem" x:DataType="vm:ServerItemViewModel"><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style></ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ServerItemViewModel">
+                  <Panel Width="52" Height="46" Background="Transparent" ToolTip.Tip="{Binding Spoken}">
+                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                      <c:ToneDot Tone="{Binding Tone}" />
+                      <TextBlock Classes="initial" Text="{Binding Initial}" FontSize="17" FontWeight="SemiBold" />
+                    </StackPanel>
+                  </Panel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </ScrollViewer>
+        <c:SideList Grid.Row="2" Margin="0,10,0,14" HorizontalAlignment="Center">
+          <c:SideRow Classes="rail" Icon="help" Text="Help &amp; tutorials" Command="{Binding ShowHelpCommand}" ToolTip.Tip="Help &amp; tutorials: Search OMNIServers help and tutorials (F1)" />
+          <c:SideRow Classes="rail" Icon="flag" Text="Report an issue" Command="{Binding ReportIssueCommand}" ToolTip.Tip="Report an issue: Report a bug or send an idea. Opens a new issue on GitHub" />
+          <c:SideRow Classes="rail" Icon="gear" Text="Settings" On="{Binding OnSettings}" Command="{Binding ShowSettingsCommand}" ToolTip.Tip="Settings: OMNIServers settings: Java, updates and more" />
+        </c:SideList>
       </Grid>
 
-      <RadioButton Grid.Row="1" GroupName="nav" Classes="nav" IsChecked="{Binding OnOverview, Mode=OneWay}" Command="{Binding ShowOverviewCommand}" Margin="8,0">
-        <StackPanel Orientation="Horizontal" Spacing="10"><c:Icon Kind="gauge" /><TextBlock Text="Overview" /></StackPanel>
-      </RadioButton>
+      <!-- ============ the sidebar: the numbers are in docs/design.md, section 7, and are the same on the Mac ============ -->
+      <Grid RowDefinitions="Auto,*,Auto" Width="248" HorizontalAlignment="Left" IsVisible="{Binding SidebarExpanded}">
+        <StackPanel Margin="14,14,14,10" Spacing="14">
+          <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+            <!-- where the button stands in the narrow strip too (1 border + 14 + 9 = 24 from the pane), so it never moves -->
+            <Button Margin="9,0,0,0" Classes="square" Command="{Binding ToggleSidebarCommand}" ToolTip.Tip="Shrink the sidebar to icons"><c:Icon Kind="panel-left" Width="16" Height="16" /></Button>
+            <Image Grid.Column="1" Source="avares://CraftPanel/Assets/mark.png" Width="24" Height="24" />
+            <TextBlock Grid.Column="2" Text="OMNIServers" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <c:Badge Grid.Column="3" Classes="state" Tone="ok" Text="{Binding RunningCount}" VerticalAlignment="Center" IsVisible="{Binding AnyRunning}" ToolTip.Tip="{Binding RunningText}" AutomationProperties.Name="{Binding RunningText}" />
+          </Grid>
+          <!-- two joined buttons: the big one creates, the small one opens the other ways -->
+          <Grid ColumnDefinitions="*,2,42">
+            <Button Classes="primary joined" CornerRadius="20,6,6,20" HorizontalAlignment="Stretch" Command="{Binding NewServerCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="plus" /><TextBlock Text="New server" /></StackPanel>
+            </Button>
+            <Button Grid.Column="2" Classes="primary joined" CornerRadius="6,20,20,6" Padding="0" HorizontalAlignment="Stretch" ToolTip.Tip="More ways to add a server" AutomationProperties.Name="More ways to add a server">
+              <c:Icon Kind="chevron-down" />
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight" HorizontalOffset="16" VerticalOffset="-10">
+                  <MenuItem Header="Quick start: Skyblock, Bedwars, Survival…" Command="{Binding QuickStartCommand}"><MenuItem.Icon><c:Icon Kind="zap" /></MenuItem.Icon></MenuItem>
+                  <MenuItem Header="Browse modpacks…" Command="{Binding ModpackCommand}"><MenuItem.Icon><c:Icon Kind="package" /></MenuItem.Icon></MenuItem>
+                  <MenuItem Header="Add an existing folder…" Command="{Binding AddExistingCommand}"><MenuItem.Icon><c:Icon Kind="folder-open" /></MenuItem.Icon></MenuItem>
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
+        </StackPanel>
 
-      <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="18,14,18,6">
-        <TextBlock Text="Servers" Classes="label" />
-        <TextBlock Grid.Column="1" Text="{Binding Servers.Count}" Classes="label" />
+        <ScrollViewer Grid.Row="1">
+          <StackPanel Margin="14,4">
+            <c:SideList>
+              <c:SideRow Icon="gauge" Text="Overview" On="{Binding OnOverview}" Command="{Binding ShowOverviewCommand}" ToolTip.Tip="All servers at a glance" />
+              <c:SideRow Icon="cube" Text="Play Minecraft" Command="{Binding PlayMinecraftCommand}" ToolTip.Tip="Open OMNI Launcher" />
+            </c:SideList>
+            <TextBlock Text="Your servers" Classes="label section" Margin="14,16,0,8" />
+            <c:EmptyState Icon="server" Title="No servers yet" Compact="True" IsVisible="{Binding !HasServers}" />
+            <ListBox Classes="plain servers" ContextRequested="OnServerMenu" ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected, Mode=TwoWay}" IsVisible="{Binding HasServers}" AutoScrollToSelectedItem="False" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+              <ListBox.ItemsPanel><ItemsPanelTemplate><c:SideList /></ItemsPanelTemplate></ListBox.ItemsPanel>
+              <ListBox.Styles><Style Selector="ListBoxItem" x:DataType="vm:ServerItemViewModel"><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style></ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ServerItemViewModel">
+                  <Border Height="46" Padding="14,0" Background="Transparent" ToolTip.Tip="{Binding Tip}"><Grid ColumnDefinitions="18,*,Auto" ColumnSpacing="12">
+                    <c:ToneDot Tone="{Binding Tone}" Width="9" Height="9" HorizontalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                      <TextBlock Classes="name" Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Subtitle}" Classes="faint" FontSize="11" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Center" IsVisible="{Binding ShowsWord}">
+                      <c:ToneText Tone="{Binding Tone}" Text="{Binding Word}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                      <TextBlock Text="{Binding Players}" Classes="faint" FontSize="11" HorizontalAlignment="Right" IsVisible="{Binding IsLive}" />
+                    </StackPanel>
+                  </Grid></Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </ScrollViewer>
+
+        <c:SideList Grid.Row="2" Margin="14">
+          <c:SideRow Icon="help" Text="Help &amp; tutorials" Command="{Binding ShowHelpCommand}" ToolTip.Tip="Search OMNIServers help and tutorials (F1)" />
+          <c:SideRow Icon="flag" Text="Report an issue" Command="{Binding ReportIssueCommand}" ToolTip.Tip="Report a bug or send an idea. Opens a new issue on GitHub" />
+          <c:SideRow Icon="gear" Text="Settings" On="{Binding OnSettings}" Command="{Binding ShowSettingsCommand}" ToolTip.Tip="OMNIServers settings: Java, updates and more" />
+        </c:SideList>
       </Grid>
-
-      <ListBox Grid.Row="3" Classes="plain" ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected, Mode=TwoWay}" Margin="8,0" AutoScrollToSelectedItem="False">
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:ServerItemViewModel">
-            <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,8" Background="Transparent">
-              <Grid.ContextMenu>
-                <ContextMenu>
-                  <MenuItem Header="Start" Click="OnServerMenuStart" IsEnabled="{Binding CanStart}" />
-                  <MenuItem Header="Stop" Click="OnServerMenuStop" IsEnabled="{Binding CanStop}" />
-                  <Separator />
-                  <MenuItem Header="Show folder" Click="OnServerMenuFolder" />
-                  <MenuItem Header="Copy folder path" Click="OnServerMenuCopyPath" />
-                  <Separator />
-                  <MenuItem Header="Remove from OMNIServers" Click="OnServerMenuRemove" IsEnabled="{Binding CanStart}" />
-                </ContextMenu>
-              </Grid.ContextMenu>
-              <c:ToneDot Tone="{Binding Tone}" Margin="0,0,10,0" />
-              <StackPanel Grid.Column="1" Spacing="1">
-                <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Subtitle}" Classes="faint small" TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-              <Border Grid.Column="2" Classes="badge ok" IsVisible="{Binding HasOnline}" VerticalAlignment="Center">
-                <TextBlock Text="{Binding OnlineCount}" />
-              </Border>
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-
-      <Border Grid.Row="4" Classes="rule" VerticalAlignment="Top" />
-      <StackPanel Grid.Row="4" Margin="12,14,12,12" Spacing="8">
-        <Grid ColumnDefinitions="*,Auto">
-          <Button Classes="primary lg" HorizontalAlignment="Stretch" Command="{Binding NewServerCommand}" CornerRadius="6,0,0,6">
-            <StackPanel Orientation="Horizontal" Spacing="8"><c:Icon Kind="plus" /><TextBlock Text="New server" Foreground="{DynamicResource Cp.OnAccent}" /></StackPanel>
-          </Button>
-          <Button Grid.Column="1" Classes="primary lg square" Width="34" CornerRadius="0,6,6,0" Margin="1,0,0,0" ToolTip.Tip="More ways to add a server">
-            <c:Icon Kind="chevron-down" />
-            <Button.Flyout>
-              <MenuFlyout Placement="TopEdgeAlignedRight">
-                <MenuItem Header="Quick start (Skyblock, Bedwars…)" Command="{Binding QuickStartCommand}"><MenuItem.Icon><c:Icon Kind="zap" /></MenuItem.Icon></MenuItem>
-                <MenuItem Header="Browse modpacks" Command="{Binding ModpackCommand}"><MenuItem.Icon><c:Icon Kind="package" /></MenuItem.Icon></MenuItem>
-                <MenuItem Header="Add an existing folder…" Command="{Binding AddExistingCommand}"><MenuItem.Icon><c:Icon Kind="folder-open" /></MenuItem.Icon></MenuItem>
-              </MenuFlyout>
-            </Button.Flyout>
-          </Button>
-        </Grid>
-        <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding ShowHelpCommand}" ToolTip.Tip="Tips for this page, a full tutorial, and how-to guides (F1)">
-          <StackPanel Orientation="Horizontal" Spacing="10"><c:Icon Kind="help" Foreground="{DynamicResource Cp.InkDim}" /><TextBlock Text="Help &amp; tutorials" FontWeight="SemiBold" /></StackPanel>
-        </Button>
-        <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding ReportIssueCommand}" ToolTip.Tip="Report a bug or send an idea. Opens a new issue on GitHub">
-          <StackPanel Orientation="Horizontal" Spacing="10"><c:Icon Kind="flag" Foreground="{DynamicResource Cp.InkDim}" /><TextBlock Text="Report an issue" FontWeight="SemiBold" /></StackPanel>
-        </Button>
-        <RadioButton GroupName="nav" Classes="nav" IsChecked="{Binding OnSettings, Mode=OneWay}" Command="{Binding ShowSettingsCommand}">
-          <StackPanel Orientation="Horizontal" Spacing="10"><c:Icon Kind="gear" /><TextBlock Text="OMNIServers settings" /></StackPanel>
-        </RadioButton>
-      </StackPanel>
-    </Grid>
-
-    <Border Grid.Column="1" Classes="vrule" />
+      </Panel>
+    </Border>
 
     <!-- ============ content ============ -->
-    <ContentControl Grid.Column="2" Content="{Binding Content}" />
+    <Border Grid.Column="2" Classes="pane content"><c:PageHost Content="{Binding Content}" /></Border>
 
-    <!-- ============ toasts ============ -->
-    <ItemsControl Grid.Column="2" ItemsSource="{Binding Toasts.Items}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" IsHitTestVisible="True">
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="svc:ToastItem">
-          <Border Classes="card" Width="300" Padding="12,10" Margin="0,8,0,0" BoxShadow="0 8 24 0 #66000000" Cursor="Hand" Tapped="OnToastTapped">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-              <c:Icon Kind="{Binding Icon}" Width="18" Height="18" Foreground="{Binding IconBrush}" VerticalAlignment="Top" Margin="0,1,0,0" />
-              <StackPanel Grid.Column="1" Spacing="1">
-                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Subtitle}" Classes="faint small" IsVisible="{Binding HasSubtitle}" />
-              </StackPanel>
-            </Grid>
-          </Border>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <!-- ============ the notice on screen: above the line where you type in Console and Chat, so it never covers Send ============ -->
+    <TransitioningContentControl Grid.Column="2" Content="{Binding Toasts.Current}" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" MaxWidth="440" Margin="14,0,14,78" ClipToBounds="False">
+      <TransitioningContentControl.PageTransition><v:ToastTransition /></TransitioningContentControl.PageTransition>
+      <TransitioningContentControl.ContentTemplate><DataTemplate DataType="svc:ToastItem"><v:ToastView /></DataTemplate></TransitioningContentControl.ContentTemplate>
+    </TransitioningContentControl>
   </Grid>
+  </Panel>
 </Window>

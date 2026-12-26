@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace CraftPanel.Core.Adapters;
 
@@ -30,6 +31,15 @@ public static class GameServers
     ];
 
     public static int DefaultPort(ServerType t) => t switch { ServerType.FiveM => 30120, ServerType.Terraria => 7777, ServerType.Bedrock => 19132, _ => 25565 };
+
+    /// <summary>The port in the game's own config file, or the usual one.</summary>
+    public static int Port(string dir, ServerType t)
+    {
+        var (file, line) = t == ServerType.Terraria ? ("serverconfig.txt", @"^\s*port\s*=\s*(\d+)") : ("server.cfg", @"^\s*endpoint_add_tcp\s+""?[^""\s]*:(\d+)");
+        try { if (Regex.Match(File.ReadAllText(Path.Combine(dir, file)), line, RegexOptions.Multiline | RegexOptions.IgnoreCase) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var p)) return p; }
+        catch (IOException) { }
+        return DefaultPort(t);
+    }
 
     public static string StopCommand(ServerType t) => t switch { ServerType.FiveM => "quit", ServerType.Terraria => "exit", _ => "stop" };
 

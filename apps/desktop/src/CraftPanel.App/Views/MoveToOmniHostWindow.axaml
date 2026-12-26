@@ -1,0 +1,33 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:CraftPanel.App.ViewModels"
+        xmlns:c="using:CraftPanel.App.Controls"
+        x:Class="CraftPanel.App.Views.MoveToOmniHostWindow"
+        x:DataType="vm:MoveToOmniHostViewModel"
+        Title="Move to OMNIHost" Width="520" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <c:WindowFrame Name="Frame" Heading="{x:Static vm:MoveToOmniHostViewModel.Title}" Line="{Binding Line}"
+                 Verb="{Binding VerbNow}" VerbCommand="{Binding MoveCommand}" Busy="{Binding Busy}" Error="{Binding Error}">
+    <StackPanel Spacing="12">
+      <StackPanel Spacing="8" IsVisible="{Binding Looking}">
+        <TextBlock Text="Looking at your server…" Classes="dim small" />
+        <c:Skeleton Rows="2" />
+      </StackPanel>
+      <StackPanel Spacing="12" IsVisible="{Binding Ready}">
+        <c:Card Title="What is copied" Icon="check-circle">
+          <ItemsControl ItemsSource="{Binding Copied}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,3"><c:Icon Kind="check-circle" Width="14" Height="14" VerticalAlignment="Top" Margin="0,1,0,0" Foreground="{DynamicResource Cp.OkSoft}" /><TextBlock Grid.Column="1" Text="{Binding}" Classes="small" TextWrapping="Wrap" /></Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </c:Card>
+        <c:Banner Classes="warn" Message="{Binding LeftBehind}" IsVisible="{Binding HasLeftBehind}" />
+        <TextBlock Text="{Binding Warning}" Classes="faint tiny" TextWrapping="Wrap" />
+        <c:Field Label="Name of the new server" Hint="Made next to the old one"><TextBox Name="NameBox" Text="{Binding NewName, Mode=TwoWay}" IsEnabled="{Binding Idle}" /></c:Field>
+        <c:Banner Name="StopFirstBanner" Classes="warn" Message="{x:Static vm:MoveToOmniHostViewModel.StopFirst}" IsVisible="{Binding Running}" />
+      </StackPanel>
+      <TextBlock Text="{Binding Progress}" Classes="dim small" TextWrapping="Wrap" IsVisible="{Binding HasProgress}" />
+    </StackPanel>
+  </c:WindowFrame>
+</Window>

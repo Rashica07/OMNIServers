@@ -26,7 +26,7 @@ public sealed class WorldsViewModel : ViewModelBase
     public bool CanEdit => !_server.IsRunning;
     public string Status { get => _status; private set { Set(ref _status, value); Raise(nameof(HasStatus)); } }
     public bool HasStatus => _status.Length > 0;
-    public bool IsEmpty => Worlds.Count == 0;
+    public bool IsEmpty => !Loading && !HasLoadError && Worlds.Count == 0;
 
     public WorldsViewModel(ServerItemViewModel server)
     {
@@ -56,18 +56,52 @@ public sealed class WorldsViewModel : ViewModelBase
 
     static long DirSize(string d) { try { return Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length); } catch { return 0; } }
 
-    public void Reload()
+    string _loadError = "";
+    bool _loading;
+    int _load;
+    /// <summary>The first look at the folder is still running (sizing a big world takes a while).</summary>
+    public bool Loading { get => _loading; private set { Set(ref _loading, value); Raise(nameof(IsEmpty)); } }
+    public string LoadError { get => _loadError; private set { Set(ref _loadError, value); Raise(nameof(HasLoadError)); Raise(nameof(IsEmpty)); } }
+    public bool HasLoadError => _loadError.Length > 0;
+    /// <summary>Done when the list shows what is in the folder now.</summary>
+    public Task Loaded { get; private set; } = Task.CompletedTask;
+    public RelayCommand RetryCommand => new(() => Reload());
+
+    public Task Reload() => Loaded = ReloadAsync();
+
+    async Task ReloadAsync()
     {
-        Worlds.Clear();
-        var active = Properties.Load(R.Path).GetOr("level-name", "world");
-        foreach (var d in Directory.EnumerateDirectories(R.Path).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+        var mine = ++_load;
+        // the skeleton only stands in for an empty list: rows that are there stay while they are read again
+        LoadError = ""; Loading = Worlds.Count == 0;
+        try
+        {
+            var dir = R.Path;
+            var rows = await Task.Run(() => Read(dir));
+            if (mine != _load) return;
+            Worlds.Clear();
+            foreach (var row in rows) Worlds.Add(row);
+        }
+        catch (Exception e)
+        {
+            if (mine != _load) return;
+            Worlds.Clear(); LoadError = e.Message;
+        }
+        Loading = false; Raise(nameof(IsEmpty));
+    }
+
+    static List<WorldRow> Read(string dir)
+    {
+        var active = Properties.Load(dir).GetOr("level-name", "world");
+        var rows = new List<WorldRow>();
+        foreach (var d in Directory.EnumerateDirectories(dir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
         {
             var name = Path.GetFileName(d);
             if (name.StartsWith('.') || name == BackupManager.BackupDirName) continue;
             if (!File.Exists(Path.Combine(d, "level.dat")) && name != active) continue;
-            Worlds.Add(new WorldRow(name, d, name == active, DirSize(d), Directory.GetLastWriteTime(d)));
+            rows.Add(new WorldRow(name, d, name == active, DirSize(d), Directory.GetLastWriteTime(d)));
         }
-        Raise(nameof(IsEmpty));
+        return rows;
     }
 
     void SetActive(object? p)
@@ -93,7 +127,7 @@ public sealed class WorldsViewModel : ViewModelBase
             Status = $"A fresh world called “{safe}” will be generated the next time the server starts.";
         }
         catch (Exception e) { ToastService.Shared.Error(e.Message); }
-        Reload();
+        await Reload();
     }
 
     async Task DeleteAsync(object? p)
@@ -103,7 +137,7 @@ public sealed class WorldsViewModel : ViewModelBase
         if (w.Active) { ToastService.Shared.Error("That's the active world — pick another one first."); return; }
         if (!await Dialogs.Current.ConfirmAsync($"Delete “{w.Name}”?", "The world folder is moved to a trash folder inside the server folder, not permanently deleted.", "Move to trash", true)) return;
         try { FileOps.MoveToTrash(w.Path, Path.Combine(R.Path, ".craftpanel-trash")); } catch (Exception e) { ToastService.Shared.Error(e.Message); }
-        Reload();
+        await Reload();
     }
 
     // ---- bringing a world in from outside --------------------------------------------------------
@@ -126,20 +160,20 @@ public sealed class WorldsViewModel : ViewModelBase
         var warn = WorldImporter.VersionWarning(w.McVersion, R.McVersion);
         var what = $"“{w.Name}” — {(w.McVersion is null ? "Minecraft version unknown" : "Minecraft " + w.McVersion)}, {BackupRow.Format(w.Bytes)}{(w.Dimensions.Length > 0 ? ", " + w.Dimensions : "")}.";
         var text = what + " It's copied in next to your other worlds; the original isn't changed." + (warn is null ? "" : "\n\n" + warn);
-        if (!await Dialogs.Current.ConfirmAsync(warn is null ? "Add this world?" : "Add this world anyway?", text, "Add world", warn is not null)) return;
+        if (!await Dialogs.Current.ConfirmAsync(warn is null ? "Add this world?" : "Add this world anyway?", text, "Add world", warn is not null, warn is null ? null : "alert")) return;
 
         string name;
         try { name = await Task.Run(() => WorldImporter.Import(R.Path, w, m => Ui.Post(() => Status = m))); }
         catch (Exception e) { Status = e.Message; ToastService.Shared.Error(e.Message); return; }
-        Reload();
+        await Reload();
         var active = Properties.Load(R.Path).GetOr("level-name", "world");
         if (name == active) { Status = $"Added “{name}” — it's the world this server loads."; return; }
-        Status = $"Added “{name}”. Use “Use this world” next to it to switch to it.";
+        Status = $"Added “{name}”. Press “Switch to” under it to switch to it.";
         if (!IsRunning && await Dialogs.Current.ConfirmAsync("Use it now?", $"Switch this server to “{name}”? Your current world stays in its folder, and you can switch back any time.", "Use this world"))
         {
             var props = Properties.Load(R.Path); props.Set("level-name", name); props.Save();
             Status = $"“{name}” will load the next time the server starts.";
-            Reload();
+            await Reload();
         }
     }
 

@@ -18,8 +18,8 @@ public static class HelpContent
     public static readonly IReadOnlyList<TourStep> Tour =
     [
         new("Welcome to OMNIServers", "OMNIServers sets up and runs Minecraft servers for you: it downloads the server, starts it, keeps it safe with backups, and shows you how friends can join. This 10-step tour takes about two minutes. You can open it again any time from Help → Full tutorial."),
-        new("Make a server", "Press New server (bottom left). Pick Paper if you're unsure — it's fast and works with plugins. Quick start gives you ready-made setups like Skyblock. Already have a server folder? 'Add an existing folder…' finds it.", new("New server…", HelpActionKind.NewServer)),
-        new("Start it", "Open your server and press Start. The first time, Minecraft asks you to accept its EULA — press 'Accept and start' in the Console. The Console is the server's live output, and you can type commands at the bottom.", Go("Open the Console", "Console")),
+        new("Make a server", "Press New server (top left). Pick Paper if you're unsure — it's fast and works with plugins. Quick start gives you ready-made setups like Skyblock. Already have a server folder? 'Add an existing folder…' finds it.", new("New server…", HelpActionKind.NewServer)),
+        new("Start it", "Open your server and press Start. You accepted Minecraft's EULA (its licence) when you created it; a server you added yourself may still ask for it in the Console. The Console is the server's live output, and you can type commands at the bottom.", Go("Open the Console", "Console")),
         new("Let friends join", "The Network tab shows the address friends type into Minecraft. On the same Wi-Fi or network they use the 'On your network' address. Friends elsewhere? Press 'Start tunnel' for a free address that works from anywhere.", Go("Open Network", "Network")),
         new("Players: op and whitelist", "On the Players tab you can see who's online, kick or ban people, make someone an operator (admin), and whitelist friends so only they can join.", Go("Open Players", "Players")),
         new("Bring your own world", "Worlds → 'Add a world' takes a folder, a .zip, or one of your single-player worlds. You can also drag a world folder or .zip onto the page. 'Export world' saves your world as a .zip to share.", Go("Open Worlds", "Worlds")),
@@ -35,12 +35,13 @@ public static class HelpContent
         // ---------- getting started ----------
         T("create-server", "Make your first server", "From nothing to a running server in a few minutes.", [Overview, WizardCreate], ["new", "create", "first", "install", "paper", "fabric", "forge", "vanilla", "neoforge"],
         [
-            S("Press New server at the bottom left.", new("New server…", HelpActionKind.NewServer)),
+            S("Press New server at the top left.", new("New server…", HelpActionKind.NewServer)),
             S("Pick the software. Paper is the safe choice (fast, works with plugins). Fabric, Forge and NeoForge are for mods. Vanilla is plain Minecraft."),
             S("Pick the Minecraft version your friends will use (the newest is usually right)."),
             S("Give it a name and check the memory. OMNIServers recommends a size; if your PC is small it will warn you."),
-            S("Press the create button and wait. OMNIServers downloads the server and, if needed, a matching Java."),
-            S("Open the server and press Start. On the first start press 'Accept and start' for the Minecraft EULA."),
+            S("Read Minecraft's EULA (its licence) and tick the box if you accept it. Nothing is created without it."),
+            S("Press 'Create server' and wait. OMNIServers downloads the server and, if needed, a matching Java."),
+            S("Open the server and press Start."),
         ], ["Friends must use the same Minecraft version as the server (Paper lets slightly newer or older clients in with extra plugins).", "A server needs a few GB of free disk space."]),
 
         T("quick-start", "Quick start: Skyblock, Bedwars and more", "Ready-made servers with the right plugins already set up.", [Overview, WizardCreate], ["template", "skyblock", "bedwars", "smp", "essentialsx", "minigame"],
@@ -61,7 +62,7 @@ public static class HelpContent
         [
             S("Open the Performance tab. It fills in a few seconds after the server starts."),
             S("The tiles show right now: CPU use, memory used out of what you gave the server, and how long it has been up."),
-            S("Pick 1m, 5m, 30m, 1h or 4h above the graph to zoom out. Crimson is CPU, gold is memory."),
+            S("Pick 1m, 5m, 30m, 1h or 4h above the graph to zoom out. Blue is CPU; the other line is memory."),
             S("Memory staying near full? Give the server more in Settings, or lower the view distance."),
         ]),
 
@@ -75,8 +76,8 @@ public static class HelpContent
 
         T("eula", "The Minecraft EULA", "Minecraft servers won't start until you accept Mojang's licence.", [ServerConsole, ServerSettings], ["eula", "licence", "license", "accept", "won't start"],
         [
-            S("Start the server once. It stops straight away and the Console shows a notice about the EULA."),
-            S("Read the EULA link, then press 'Accept and start'."),
+            S("When you create a server, read the EULA with 'Read it' and tick the box if you accept it. Then the server never asks again."),
+            S("A server you added yourself may not have it yet. Start it once: it stops straight away and the Console shows a notice. Press 'Accept and start' there."),
         ]),
 
         // ---------- console and players ----------
@@ -134,10 +135,11 @@ public static class HelpContent
             S("If forwarding fails, your router doesn't allow it; open the port in the router's settings or use the tunnel."),
         ], ["Never post your public address on a public channel — anyone with it can reach your server."]),
 
-        T("tunnel", "Free tunnel (works from anywhere)", "A shareable address with no router setup and no account.", [ServerNetwork], ["tunnel", "bore", "free address", "no port forward", "school", "behind"],
+        T("tunnel", "Free tunnel (works from anywhere)", "A shareable address with no router setup and no account.", [ServerNetwork, SettingsPrivacy], ["tunnel", "bore", "free address", "no port forward", "school", "behind"],
         [
             S("Start the server, open Network and press 'Start tunnel' under 'Free tunnel'.", Go("Open Network", "Network")),
-            S("The first time, OMNIServers downloads the small tunnel program."),
+            S("The first time, OMNIServers asks if it may open the server to the internet. Allow counts for all your Java servers; you can change it in Settings → Privacy.", Settings("Open Privacy", "Privacy")),
+            S("Then it downloads the small tunnel program, once."),
             S("Copy the address (it looks like bore.pub:12345) and send it to friends."),
             S("Press Stop when you're done."),
         ], ["The address changes each time you start the tunnel.", "It carries Java players only (not Bedrock).", "If your network blocks it, the tunnel can't start; the error is shown under the button."]),
@@ -209,7 +211,7 @@ public static class HelpContent
             S("Use Paper rather than Vanilla — it's much lighter."),
             S("Open the server's Settings and press 'Lighten for a slow PC…'. It shows what it will change (lower view and simulation distance) and you confirm.", Go("Open Settings", "Settings")),
             S("Keep the memory at the recommended size, not higher — too much memory slows a small PC down."),
-            S("Settings → General → Performance: 'Automatic' already turns Light mode on for PCs with under 8 GB of memory or under 4 cores, and for remote-desktop sessions. Choose 'Always light' to force it.", Settings("Open General", "General")),
+            S("Settings → General → Light mode: 'Automatic' already turns Light mode on for PCs with under 8 GB of memory or under 4 cores, and for remote-desktop sessions. Choose 'Always light' to force it.", Settings("Open General", "General")),
             S("Don't run the live map or add-ons you don't need, and close other programs (browsers use a lot of memory) before starting the server."),
             S("Fewer players and a smaller world border mean less work."),
         ], ["Light mode makes OMNIServers check server stats and the log less often; the game itself isn't affected.", "Changing Light mode applies the next time OMNIServers starts.", "The memory card warns you when your PC is short on memory or has few CPU cores."]),
@@ -234,7 +236,7 @@ public static class HelpContent
         [
             S("Make a backup first (Backups → Back up now).", Go("Open Backups", "Backups")),
             S("Stop the server, then open the ⋯ menu at the top right → 'Change version…'."),
-            S("Pick the software and version, then 'Switch version'. Your world stays."),
+            S("Pick the software and version, then 'Change version'. A backup is taken first and your world stays."),
         ], ["Worlds can go to newer versions but not back to older ones — keep the backup."]),
 
         // ---------- worlds ----------
@@ -243,7 +245,7 @@ public static class HelpContent
             S("Open Worlds.", Go("Open Worlds", "Worlds")),
             S("Drag the world's folder or .zip file onto the OMNIServers window — or press 'Add a world' and choose 'From a folder…', 'From a .zip…', or 'From my single-player worlds…'."),
             S("OMNIServers finds the real world inside (the folder with level.dat) and shows its name, Minecraft version and size. Press 'Add world'."),
-            S("Choose 'Use this world' when it asks, or later press 'Use this world' beside it. Start the server."),
+            S("Choose 'Use this world' when it asks, or later press 'Switch to' beside it. Start the server."),
         ], ["Your old world stays in its own folder — you can switch back any time.", "If the world is from a newer Minecraft than your server, OMNIServers warns you; update the server first.", "Only one world per drop."]),
 
         T("export-world", "Export a world to share", "Save your world as one .zip.", [ServerWorlds], ["export", "share world", "send world", "download", "zip world"],
@@ -256,8 +258,8 @@ public static class HelpContent
         T("switch-world", "Switch to another world or start a new one", "A server loads one world at a time.", [ServerWorlds], ["new world", "switch world", "level-name", "reset", "fresh world", "delete world"],
         [
             S("Stop the server and open Worlds."),
-            S("Press 'Use this world' beside the world you want, or 'New world…' for a fresh one (it's generated at the next start)."),
-            S("To get rid of a world press its bin button; it's moved to a trash folder inside the server, not erased."),
+            S("Press 'Switch to' beside the world you want, or 'Create New World…' for a fresh one (it's generated at the next start)."),
+            S("To get rid of a world press 'Delete' beside it; it's moved to a trash folder inside the server, not erased."),
         ]),
 
         T("edit-level-dat", "Edit level.dat (advanced)", "Change a world's settings like the name or game rules.", [ServerWorlds, ServerFiles, ToolNbt], ["level.dat", "nbt", "edit world", "seed", "gamerule", "spawn"],
@@ -302,7 +304,7 @@ public static class HelpContent
         [
             S("Open Files and click a folder to go in; the up arrow goes back."),
             S("Click a text file (.properties, .yml, .json, .txt…) to edit it on the right, then press Save."),
-            S("'Add files…' copies files in; New folder, Rename and Delete work on the selected item (Delete moves it to a trash folder)."),
+            S("'Import' copies files in and 'New folder' makes one. Rename and Delete work on the selected item (Delete moves it to a trash folder)."),
             S("Restart the server for config changes to apply."),
         ], ["You can only work inside the server's own folder."]),
 
@@ -314,8 +316,8 @@ public static class HelpContent
         ], ["The first render of a big world can take several minutes.", "Not for Vanilla or Bedrock servers."]),
 
         // ---------- app settings ----------
-        T("themes", "Change the look (themes)", "Pick Dark, Light, Midnight or Sunset.", [SettingsGeneral], ["theme", "dark", "light", "appearance", "colour", "color"],
-        [S("Open Settings → General → Appearance and click a theme.", Settings("Open General", "General"))]),
+        T("themes", "Change the look (themes)", "Dark or light, and the colour of the main buttons.", [SettingsGeneral], ["theme", "dark", "light", "appearance", "colour", "color"],
+        [S("Open Settings → General → Look. Pick Dark or Light, then a colour under Accent.", Settings("Open General", "General"))]),
 
         T("notifications", "Join and leave notifications", "Be told when players come and go.", [SettingsGeneral, ServerChat], ["notification", "join", "leave", "alert", "popup"],
         [
@@ -363,14 +365,21 @@ public static class HelpContent
         T("health-check", "Health check", "A quick look at what could stop servers working.", [SettingsDiagnostics], ["health", "diagnostics", "check", "problems", "doctor"],
         [
             S("Open Settings → Diagnostics. It checks saving files, PowerShell, Java, disk space, ports, network, and Mojang's download servers.", Settings("Open Diagnostics", "Diagnostics")),
-            S("Orange and red lines say what's wrong and what to do. Press 'Run again' after fixing something."),
+            S("Orange and red lines say what's wrong and what to do. Press 'Run health check' after fixing something."),
         ]),
 
         T("overview-servers", "Your servers at a glance", "The first page: every server and its state.", [Overview], ["overview", "dashboard", "all servers", "home", "list", "status"],
         [
             S("Each server shows whether it's running and how many players are online."),
-            S("Click a server (here or in the list on the left) to open it. New server is at the bottom left."),
+            S("Click a server (here or in the list on the left) to open it. New server is at the top left."),
             S("Press Help (or F1) on any page for tips about that page."),
+        ]),
+
+        T("app-updates", "Update OMNIServers itself", "New versions of the app, from GitHub.", [SettingsUpdates, SettingsPrivacy], ["update omniservers", "new version", "app update", "upgrade app"],
+        [
+            S("Open Settings → Updates and press 'Check for updates'.", Settings("Open Updates", "Updates")),
+            S("If there is a newer one, press 'Update to …'. OMNIServers restarts to finish."),
+            S("Looking by itself when the app opens can be turned off in Settings → Privacy.", Settings("Open Privacy", "Privacy")),
         ]),
 
         T("about", "About OMNIServers", "Version and where your files are.", [SettingsAbout], ["about", "version", "credits", "licenses", "data folder"],

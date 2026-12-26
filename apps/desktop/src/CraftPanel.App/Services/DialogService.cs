@@ -1,95 +1,97 @@
 using System.Diagnostics;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CraftPanel.App.Controls;
+using CraftPanel.App.Views;
 using CraftPanel.Core;
+using CraftPanel.Core.Network;
 
 namespace CraftPanel.App.Services;
 
 /// <summary>Window-backed dialogs. Small ones are built in code; the wizards are real windows (see Views).</summary>
 public sealed class DialogService(Window owner) : IDialogService
 {
+    /// <summary>The window that is in front of the others. A question belongs to it, or it would open behind it.</summary>
+    Window Front
+    {
+        get
+        {
+            var w = owner;
+            while (w.OwnedWindows.LastOrDefault(o => o.IsVisible && o is not Views.HelpWindow) is { } above) w = above;
+            return w;
+        }
+    }
+
     public async Task<string?> PickFolderAsync(string title)
     {
-        var r = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+        var r = await Front.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
         return r.Count > 0 ? r[0].TryGetLocalPath() : null;
     }
 
     public async Task<IReadOnlyList<string>> PickFilesAsync(string title, bool multiple = false)
     {
-        var r = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = multiple });
+        var r = await Front.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = multiple });
         return r.Select(f => f.TryGetLocalPath()).Where(p => p is not null).Cast<string>().ToList();
     }
 
-    public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "OK", bool danger = false)
-    {
-        var ok = false;
-        await Show(title, message, null, [("Cancel", "ghost", false), (confirmText, danger ? "danger" : "primary", true)], r => ok = r);
-        return ok;
-    }
+    async Task<int> Ask(QuestionWindow w) { await w.ShowDialog(Front); return w.Given; }
+
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "OK", bool danger = false, string? icon = null, string cancelText = "Cancel") =>
+        // When it deletes something the keyboard starts on Cancel, so a quick Enter can't do harm.
+        await Ask(new QuestionWindow(title, message, [new(cancelText), new(confirmText, danger ? "danger" : "primary")], cancel: 0, first: danger ? 0 : 1, icon ?? (danger ? "trash" : null), bad: danger)) == 1;
 
     public async Task<int> ChooseAsync(string title, string message, params string[] buttons)
     {
-        var chosen = -1;
-        var win = new Window { Title = title, SizeToContent = SizeToContent.WidthAndHeight, MinWidth = 400, MaxWidth = 540, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
-        // The first button is the main one, so it sits last (rightmost) and is the accent button; the rest are quiet.
-        for (var i = buttons.Length - 1; i >= 0; i--)
-        {
-            var idx = i;
-            var b = new Button { Content = buttons[i], MinWidth = 84 };
-            b.Classes.Add(i == 0 ? "primary" : "ghost");
-            b.Click += (_, _) => { chosen = idx; win.Close(); };
-            row.Children.Add(b);
-        }
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(22) };
-        body.Children.Add(new TextBlock { Text = title, Classes = { "h2" }, TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(new TextBlock { Text = message, Classes = { "dim" }, TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(row);
-        win.Content = body;
-        await win.ShowDialog(owner);
-        return chosen;
+        var answers = buttons.Select((b, i) => new Answer(b, i == 0 ? "primary" : "")).ToList();
+        if (answers.Count != 2) return await Ask(new QuestionWindow(title, message, answers, cancel: -1, first: 0));
+        answers.Reverse();   // side by side, the main answer is on the right
+        return await Ask(new QuestionWindow(title, message, answers, cancel: -1, first: 1)) is var i and >= 0 ? 1 - i : -1;
     }
 
-    public async Task ShowMessageAsync(string title, string message) => await Show(title, message, null, [("OK", "primary", true)], _ => { });
+    public async Task<PermissionRules.Reply> AskTunnelAsync(string server) => (PermissionRules.Reply)await Ask(TunnelQuestion(server));
 
-    public async Task<string?> PromptAsync(string title, string label, string? initial = null, string confirmText = "OK")
+    /// <summary>The question before a server is opened to the internet. The answers are in the order of <see cref="PermissionRules.Reply"/>.</summary>
+    public static QuestionWindow TunnelQuestion(string server) => new(PermissionRules.Title(server), PermissionRules.Message,
+        [new("Allow", "primary"), new("Only this time"), new("Don’t allow")], cancel: 2, first: 2, "globe", fromApp: true);
+
+    public async Task<bool> AskDownloadAsync(bool java) => await Ask(DownloadQuestion(java)) == 1;
+
+    /// <summary>The question before the first server is downloaded.</summary>
+    public static QuestionWindow DownloadQuestion(bool java) => new(CreatePermission.Title, CreatePermission.Message(java),
+        [new("Don’t allow"), new("Allow", "primary")], cancel: 0, first: 0, "download", fromApp: true);
+
+    public async Task<bool> AskPortAsync(int port) => await Ask(PortQuestion(port)) == 1;
+
+    /// <summary>The question before a port is opened on the router.</summary>
+    public static QuestionWindow PortQuestion(int port) => new(Core.Network.PortPermission.Title(port), Core.Network.PortPermission.Message,
+        [new("Don’t allow"), new("Allow", "primary")], cancel: 0, first: 0, "globe", fromApp: true);
+
+    public async Task ShowMessageAsync(string title, string message) => await Ask(new QuestionWindow(title, message, [new("OK", "primary")], cancel: 0, first: 0));
+
+    public async Task<string?> PromptAsync(string title, string label, string? initial = null, string confirmText = "OK", bool secret = false)
     {
-        var box = new TextBox { Text = initial ?? "", PlaceholderText = label, MinWidth = 300 };
-        string? result = null;
-        await Show(title, label, box, [("Cancel", "ghost", false), (confirmText, "primary", true)], ok => { if (ok) result = box.Text; });
-        return string.IsNullOrWhiteSpace(result) ? null : result.Trim();
+        var (w, box) = Prompt(title, label, initial, confirmText, secret);
+        return await Ask(w) == 1 ? box.Text!.Trim() : null;
     }
 
-    async Task Show(string title, string message, Control? extra, (string Text, string Class, bool IsOk)[] buttons, Action<bool> done)
+    public static (QuestionWindow Window, TextBox Box) Prompt(string title, string label, string? initial, string confirmText, bool secret)
     {
-        var win = new Window
-        {
-            Title = title, SizeToContent = SizeToContent.WidthAndHeight, MinWidth = 380, MaxWidth = 520, CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
-        };
-        var result = false;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
-        foreach (var (text, cls, isOk) in buttons)
-        {
-            var b = new Button { Content = text, MinWidth = 84 };
-            b.Classes.Add(cls);
-            b.Click += (_, _) => { result = isOk; win.Close(); };
-            row.Children.Add(b);
-        }
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(22) };
-        body.Children.Add(new TextBlock { Text = title, Classes = { "h2" }, TextWrapping = TextWrapping.Wrap });
-        if (extra is null || message != "") body.Children.Add(new TextBlock { Text = message, Classes = { "dim" }, TextWrapping = TextWrapping.Wrap });
-        if (extra is not null) body.Children.Add(extra);
-        body.Children.Add(row);
-        win.Content = body;
-        if (extra is TextBox tb) win.Opened += (_, _) => tb.Focus();
-        await win.ShowDialog(owner);
-        done(result);
+        var box = new TextBox { Text = initial ?? "", PasswordChar = secret ? '•' : '\0' };
+        var w = new QuestionWindow(title, "", [new("Cancel"), new(confirmText, "primary")], cancel: 0, first: 1, extra: new Field { Label = label, Content = box }, focus: box);
+        void Check() => w.Buttons[1].IsEnabled = !string.IsNullOrWhiteSpace(box.Text);
+        box.TextChanged += (_, _) => Check(); Check();
+        return (w, box);
+    }
+
+    public async Task<int?> PickFromListAsync(string title, string message, IReadOnlyList<string> items, string confirmText = "Choose")
+    {
+        var list = new ListBox { ItemsSource = items, MaxHeight = 280, Classes = { "plain" } };
+        var w = new QuestionWindow(title, message, [new("Cancel"), new(confirmText, "primary")], cancel: 0, first: 1, extra: list, focus: list);
+        void Check() => w.Buttons[1].IsEnabled = list.SelectedIndex >= 0;
+        list.SelectionChanged += (_, _) => Check(); Check();
+        list.DoubleTapped += (_, _) => { if (list.SelectedIndex >= 0) w.Give(1); };
+        return await Ask(w) == 1 ? list.SelectedIndex : null;
     }
 
     public void OpenFolder(string path)
@@ -120,32 +122,12 @@ public sealed class DialogService(Window owner) : IDialogService
     public async Task<Guid?> ShowCreateWizardAsync(WizardMode mode)
     {
         var vm = new ViewModels.CreateWizardViewModel(mode);
-        await new Views.CreateWizardWindow(vm).ShowDialog(owner);
+        var window = new Views.CreateWizardWindow(vm);
+        window.FitTo(owner);
+        await window.ShowDialog(owner);
         return vm.CreatedId;
     }
     public async Task ShowNbtEditorAsync(string path, string title, bool serverRunning) => await new Views.NbtEditorWindow(new ViewModels.NbtEditorViewModel(path, title, serverRunning)).ShowDialog(owner);
-    public async Task<int?> PickFromListAsync(string title, string message, IReadOnlyList<string> items, string confirmText = "Choose")
-    {
-        var list = new ListBox { ItemsSource = items, MinWidth = 380, MaxHeight = 280 };
-        list.Classes.Add("plain");
-        int? result = null;
-        var win = new Window { Title = title, SizeToContent = SizeToContent.WidthAndHeight, MinWidth = 420, MaxWidth = 560, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
-        var ok = new Button { Content = confirmText, MinWidth = 84 }; ok.Classes.Add("primary");
-        var cancel = new Button { Content = "Cancel", MinWidth = 84 }; cancel.Classes.Add("ghost");
-        ok.Click += (_, _) => { if (list.SelectedIndex >= 0) { result = list.SelectedIndex; win.Close(); } };
-        cancel.Click += (_, _) => win.Close();
-        list.DoubleTapped += (_, _) => ok.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        row.Children.Add(cancel); row.Children.Add(ok);
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(22) };
-        body.Children.Add(new TextBlock { Text = title, Classes = { "h2" }, TextWrapping = TextWrapping.Wrap });
-        if (message != "") body.Children.Add(new TextBlock { Text = message, Classes = { "dim" }, TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(list); body.Children.Add(row);
-        win.Content = body;
-        await win.ShowDialog(owner);
-        return result;
-    }
-
     static Views.HelpWindow? _help;
     public void ShowHelp(string pageId, bool tour, Action<Core.Help.HelpAction> act)
     {
@@ -158,4 +140,18 @@ public sealed class DialogService(Window owner) : IDialogService
 
     public async Task ShowReportAsync(string? error = null) => await new Views.ReportWindow(new ViewModels.ReportViewModel(error)).ShowDialog(owner);
     public async Task ShowChangeVersionAsync(ServerRecord server) => await new Views.ChangeVersionWindow(new ViewModels.ChangeVersionViewModel(server)).ShowDialog(owner);
+
+    public async Task<ViewModels.AddedServer?> ShowAddServerAsync(string folder)
+    {
+        var vm = new ViewModels.AddServerViewModel(folder);
+        await new Views.AddServerWindow(vm).ShowDialog(owner);
+        return vm.Added;
+    }
+
+    public async Task<Guid?> ShowMoveToOmniHostAsync(ServerRecord server)
+    {
+        var vm = new ViewModels.MoveToOmniHostViewModel(server, () => AppServices.Processes.IsRunning(server.Id));
+        await new Views.MoveToOmniHostWindow(vm).ShowDialog(owner);
+        return vm.CreatedId;
+    }
 }

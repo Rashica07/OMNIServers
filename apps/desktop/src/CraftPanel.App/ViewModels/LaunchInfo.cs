@@ -1,3 +1,4 @@
+using CraftPanel.Core;
 using CraftPanel.Core.Adapters;
 
 namespace CraftPanel.App.ViewModels;
@@ -13,6 +14,14 @@ public sealed record LaunchStep(string Label, bool Done, bool Active)
 public static class LaunchInfo
 {
     public static string Address(string? lanIp, int port) => lanIp is { Length: > 0 } ip ? $"{ip}:{port}" : $"localhost:{port}";
+
+    /// <summary>The port players use, from the server's own settings file; the usual one when it isn't there.</summary>
+    public static int Port(ServerRecord r) => r.ServerType switch
+    {
+        ServerType.OmniHost => OmniHostAdapter.Port(r.Path),
+        var t when t.IsGame() => GameServers.Port(r.Path, t),
+        var t => Properties.Load(r.Path).GetInt("server-port", GameServers.DefaultPort(t)),
+    };
 
     public static string InviteText(string name, string address, string? version) =>
         $"Join my Minecraft server \"{name}\"!\nAddress: {address}\n" + (string.IsNullOrEmpty(version) ? "" : $"Game: Minecraft {version}\n") +

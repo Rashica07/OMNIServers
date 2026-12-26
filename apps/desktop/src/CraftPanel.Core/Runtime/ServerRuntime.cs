@@ -149,7 +149,7 @@ public sealed class ServerRuntime
     void SetStatus(ServerStatus s) { Status = s; StateChanged?.Invoke(); }
 
     /// <summary>Test seam: puts the runtime in a state without a real process.</summary>
-    internal void ForceStateForTest(ServerStatus s, bool reattached = false) { Reattached = reattached; SetStatus(s); }
+    internal void ForceStateForTest(ServerStatus s, bool reattached = false, DateTime? startedAt = null, bool needsEula = false) { Reattached = reattached; NeedsEula = needsEula; StartedAt = startedAt ?? StartedAt; SetStatus(s); }
 
     // ---- lifecycle -------------------------------------------------------------------
 

@@ -23,80 +23,94 @@
     </DataTemplate>
   </UserControl.DataTemplates>
 
-  <Grid RowDefinitions="Auto,*,Auto,Auto">
+  <Grid RowDefinitions="Auto,Auto,*">
     <!-- header -->
-    <Border Grid.Row="0" Classes="panel" Padding="22,16,22,12">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="7">
-          <TextBlock Text="{Binding Server.Name}" Classes="h1" TextTrimming="CharacterEllipsis" />
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <c:Badge Text="{Binding Server.TypeLabel}" Tone="accent" />
-            <c:Badge Text="{Binding Server.Record.McVersion}" IsVisible="{Binding Server.Record.McVersion, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <c:Badge Text="{Binding Server.StatusText}" Tone="{Binding Server.Tone}" />
-            <TextBlock Text="{Binding Server.OnlineText}" Classes="faint small" VerticalAlignment="Center" Margin="4,0,0,0" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasAddress}">
-            <Border Classes="chip" Padding="10,5" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Cp.Border}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <SelectableTextBlock Text="{Binding Address}" Classes="mono small" VerticalAlignment="Center" />
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="24,20,24,14">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding Server.Name}" Classes="display" FontSize="{Binding TitleSize}" LetterSpacing="{Binding TitleSpacing}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="1" />
+        <WrapPanel Orientation="Horizontal">
+          <c:Badge Classes="state" Margin="0,0,6,0" Text="{Binding Server.Word}" Tone="{Binding Server.Tone}" />
+          <c:Badge Margin="0,0,6,0" Text="{Binding Server.TypeLabel}" Tone="accent" />
+          <c:Badge Margin="0,0,6,0" Text="{Binding VersionTag}" IsVisible="{Binding HasVersion}" />
+          <c:Badge Margin="0,0,6,0" Text="Reattached" IsVisible="{Binding Reattached}" />
+          <TextBlock Text="{Binding Server.OnlineText}" Classes="faint small" VerticalAlignment="Center" Margin="4,0,0,0" />
+        </WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasAddress}">
+          <Button Classes="sm" Command="{Binding CopyAddressCommand}" ToolTip.Tip="Copy the address">
+            <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Address}" Classes="mono small" VerticalAlignment="Center" /><c:Icon Kind="copy" Width="12" Height="12" /></StackPanel>
+          </Button>
+          <Button Classes="sm" Content="Play" Command="{Binding JoinCommand}" />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding LaunchSteps}" IsVisible="{Binding Starting}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:LaunchStep">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="{Binding Mark}" Classes="faint small" Width="12" />
+                <TextBlock Text="{Binding Label}" Classes="small" Opacity="{Binding Opacity}" />
               </StackPanel>
-            </Border>
-            <Button Classes="ghost sm" Content="Copy" Command="{Binding CopyAddressCommand}" />
-            <Button Classes="primary sm" Content="Join" Command="{Binding JoinCommand}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+        <Button Name="PowerButton" Classes="lg" Classes.primary="{Binding PowerPrimary}" Classes.busy="{Binding PowerBusy}" Command="{Binding PowerCommand}" AutomationProperties.Name="{Binding PowerWord}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <c:Icon Kind="{Binding PowerIcon}" Width="14" Height="14" IsVisible="{Binding HasPowerIcon}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding PowerWord}" VerticalAlignment="Center" />
           </StackPanel>
-          <ItemsControl ItemsSource="{Binding LaunchSteps}" IsVisible="{Binding ShowLaunch}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:LaunchStep">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <TextBlock Text="{Binding Mark}" Classes="faint small" Width="12" />
-                  <TextBlock Text="{Binding Label}" Classes="small" Opacity="{Binding Opacity}" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
-          <Button Classes="primary" Command="{Binding StartCommand}" IsVisible="{Binding Server.CanStart}" MinWidth="92">
-            <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="play" Width="14" Height="14" /><TextBlock Text="Start" Foreground="{DynamicResource Cp.OnAccent}" /></StackPanel>
-          </Button>
-          <Button Classes="danger" Command="{Binding StopCommand}" IsVisible="{Binding Server.IsRunning}" MinWidth="92">
-            <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="stop" Width="14" Height="14" /><TextBlock Text="Stop" Foreground="{DynamicResource Cp.Bad}" /></StackPanel>
-          </Button>
-          <Button Command="{Binding RestartCommand}" IsVisible="{Binding Server.IsRunning}" ToolTip.Tip="Restart"><c:Icon Kind="rotate" /></Button>
-          <Button Classes="square" ToolTip.Tip="More actions">
-            <c:Icon Kind="more-horizontal" />
-            <Button.Flyout>
-              <MenuFlyout Placement="BottomEdgeAlignedRight">
-                <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}"><MenuItem.Icon><c:Icon Kind="folder-open" /></MenuItem.Icon></MenuItem>
-                <MenuItem Header="Copy invite" Command="{Binding InviteCommand}"><MenuItem.Icon><c:Icon Kind="send" /></MenuItem.Icon></MenuItem>
-                <MenuItem Header="Change version…" Command="{Binding ChangeVersionCommand}"><MenuItem.Icon><c:Icon Kind="layers" /></MenuItem.Icon></MenuItem>
-                <Separator />
-                <MenuItem Header="Force kill" Command="{Binding KillCommand}"><MenuItem.Icon><c:Icon Kind="power" /></MenuItem.Icon></MenuItem>
-              </MenuFlyout>
-            </Button.Flyout>
-          </Button>
-        </StackPanel>
-      </Grid>
-    </Border>
+        </Button>
+        <Button Name="MoreButton" Classes="lg more" ToolTip.Tip="More actions" AutomationProperties.Name="More actions">
+          <c:Icon Kind="more-horizontal" />
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight" HorizontalOffset="16" VerticalOffset="-10">
+              <MenuItem Header="Copy invite" Command="{Binding InviteCommand}"><MenuItem.Icon><c:Icon Kind="send" /></MenuItem.Icon></MenuItem>
+              <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}"><MenuItem.Icon><c:Icon Kind="folder-open" /></MenuItem.Icon></MenuItem>
+              <MenuItem Header="Restart server" Command="{Binding RestartCommand}"><MenuItem.Icon><c:Icon Kind="rotate" /></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{Binding ChangeVersionWord}" Command="{Binding ChangeVersionCommand}"><MenuItem.Icon><c:Icon Kind="layers" /></MenuItem.Icon></MenuItem>
+              <Separator />
+              <MenuItem Classes="danger" Header="Force kill" Command="{Binding KillCommand}"><MenuItem.Icon><c:Icon Kind="power" /></MenuItem.Icon></MenuItem>
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
+      </StackPanel>
+    </Grid>
 
-    <!-- side rail + section -->
-    <Grid Grid.Row="1" Grid.RowSpan="3" ColumnDefinitions="168,Auto,*">
-      <Border Classes="panel" Padding="8">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl ItemsSource="{Binding Tabs}">
+    <Border Grid.Row="1" Classes="rule" />
+
+    <!-- pages, the page, who is on -->
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+      <ScrollViewer Name="Rail" Width="{Binding RailWidth}" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+        <c:SideList Name="Pages" Margin="8" />
+      </ScrollViewer>
+      <Border Grid.Column="1" Classes="vrule" />
+      <c:PageHost Grid.Column="2" Content="{Binding Section}" />
+      <Border Grid.Column="3" Classes="vrule" IsVisible="{Binding ShowPlayers}" />
+      <Grid Name="Players" Grid.Column="4" Width="200" RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="0" IsVisible="{Binding ShowPlayers}">
+        <Grid ColumnDefinitions="*,Auto" Margin="14,14,14,0">
+          <TextBlock Text="Online" Classes="label section" />
+          <TextBlock Grid.Column="1" Text="{Binding Server.OnlineCount}" Classes="dim small" />
+        </Grid>
+        <TextBlock Grid.Row="1" Margin="14,0" Text="No one online yet. Send them an invite." Classes="faint small" TextWrapping="Wrap" IsVisible="{Binding Server.NoOneOnline}" />
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Server.OnlineRows}" Margin="14,0">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:SectionTab">
-                <RadioButton Classes="side" GroupName="sections" IsChecked="{Binding IsActive, Mode=OneWay}" Command="{Binding SelectCommand}">
-                  <StackPanel Orientation="Horizontal" Spacing="9"><c:Icon Kind="{Binding Icon}" Width="14" Height="14" /><TextBlock Text="{Binding Label}" /></StackPanel>
-                </RadioButton>
+              <DataTemplate x:DataType="vm:OnlinePlayer">
+                <Border Classes="player" CornerRadius="{Binding Corners}">
+                  <Grid ColumnDefinitions="20,*" ColumnSpacing="8">
+                    <Border Width="20" Height="20" CornerRadius="5" Background="{Binding Avatar}"><TextBlock Text="{Binding Initial}" Classes="initial tiny" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-      </Border>
-      <Border Grid.Column="1" Width="1" Background="{DynamicResource Cp.LineSoft}" />
-      <ContentControl Grid.Column="2" Content="{Binding Section}" />
+        <Button Grid.Row="2" Classes="sm" HorizontalAlignment="Stretch" Margin="14,0,14,14" Command="{Binding InviteCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="7"><c:Icon Kind="send" Width="14" Height="14" /><TextBlock Text="Invite" /></StackPanel>
+        </Button>
+      </Grid>
     </Grid>
   </Grid>
 </UserControl>

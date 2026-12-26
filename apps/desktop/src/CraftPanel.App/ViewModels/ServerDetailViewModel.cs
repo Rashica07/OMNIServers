@@ -43,26 +43,34 @@ public sealed class SectionTab(ServerSection section, Action<ServerSection> sele
 }
 
 /// <summary>One server's page: header (name, status, start/stop) and the tab strip with the active section's view-model.</summary>
-public sealed class ServerDetailViewModel : ViewModelBase
+public sealed class ServerDetailViewModel : ViewModelBase, IDisposable
 {
     readonly MainViewModel _main;
     ViewModelBase? _section;
+    readonly System.ComponentModel.PropertyChangedEventHandler _onServer;
     ServerSection _current = ServerSection.Console;
 
     public ServerItemViewModel Server { get; }
     public ObservableCollection<SectionTab> Tabs { get; } = [];
+
+    /// <summary>OMNIServers settings, Privacy: where an answer about the internet can be changed.</summary>
+    public void OpenSettings() => _main.RunHelpAction(new("", Core.Help.HelpActionKind.SettingsTab, nameof(SettingsTab.Privacy)));
 
     public ServerDetailViewModel(ServerItemViewModel server, MainViewModel main)
     {
         Server = server; _main = main;
         foreach (var s in Enum.GetValues<ServerSection>().Where(s => s.AppliesTo(server.Record.ServerType)))
             Tabs.Add(new SectionTab(s, Select));
-        StartCommand = new AsyncCommand(StartAsync, () => Server.CanStart);
-        StopCommand = new RelayCommand(() => { try { Server.Runtime.Stop(); } catch (Exception e) { ToastService.Shared.Error(e.Message); } }, () => Server.CanStop);
+        PowerCommand = new AsyncCommand(async () =>
+        {
+            if (Power.Primary) await Starter(Server); else Stopper(Server);
+        }, () => !Power.Busy);
+        StartCommand = new AsyncCommand(() => ServerActions.StartAsync(Server), () => Server.CanStart);
+        StopCommand = new RelayCommand(() => ServerActions.Stop(Server), () => Server.CanStop);
         RestartCommand = new AsyncCommand(RestartAsync, () => Server.IsRunning);
         KillCommand = new RelayCommand(() => Server.Runtime.Kill(), () => Server.IsRunning);
         OpenFolderCommand = new RelayCommand(() => Dialogs.Current.OpenFolder(Server.Record.Path));
-        CopyAddressCommand = new RelayCommand(() => { Dialogs.Current.CopyText(Address); ToastService.Shared.Show("Address copied", Address, "copy", "ok", null, 3); });
+        CopyAddressCommand = new RelayCommand(() => { Dialogs.Current.CopyText(Address); ToastService.Shared.Show("Address copied", Address, "copy", "ok"); });
         JoinCommand = new AsyncCommand(async () =>
         {
             // Java servers: hand over to OMNI Launcher, which opens straight onto the server.
@@ -73,7 +81,7 @@ public sealed class ServerDetailViewModel : ViewModelBase
                 var pub = TunnelManager.Shared.Status(Server.Record.Id) is { Running: true, Address: { Length: > 0 } a } ? a : null;
                 if (OmniLauncherLink.Play(Server.Record.Name, $"localhost:{ServerPort}", pub, Server.Record.McVersion!))
                 {
-                    ToastService.Shared.Show("Opening OMNI Launcher", "Pick an instance and press Play.", "play", "ok", null, 4);
+                    ToastService.Shared.Show("Opening OMNI Launcher", "Pick an instance and press Play.", "play", "ok");
                     return;
                 }
             }
@@ -84,19 +92,61 @@ public sealed class ServerDetailViewModel : ViewModelBase
                 plan.Bedrock ? "The server is added to your list: pick it and join." : (opened ? "Minecraft is opening. Choose Multiplayer, Add Server, and paste." : "Open Minecraft, choose Multiplayer, Add Server, and paste."),
                 "play", opened || !plan.Bedrock ? "ok" : "warn", null, 5);
         });
-        InviteCommand = new RelayCommand(() => { Dialogs.Current.CopyText(LaunchInfo.InviteText(Server.Record.Name, Address, Server.Record.McVersion)); ToastService.Shared.Show("Invite copied", "Paste it into a message to your friends.", "copy", "ok", null, 3); });
+        InviteCommand = new RelayCommand(() => { Dialogs.Current.CopyText(LaunchInfo.InviteText(Server.Record.Name, Address, Server.Record.McVersion)); ToastService.Shared.Show("Invite copied", "Paste it into a message to your friends.", "copy", "ok"); });
         ChangeVersionCommand = new AsyncCommand(() => Dialogs.Current.ShowChangeVersionAsync(Server.Record), () => !Server.IsRunning && !Server.Record.ServerType.IsBedrock());
-        Server.PropertyChanged += (_, e) =>
+        _onServer = (_, e) =>
         {
             if (e.PropertyName is nameof(ServerItemViewModel.IsRunning) or nameof(ServerItemViewModel.Status))
             {
+                Relayout();
+                PowerCommand.RaiseCanExecuteChanged();
+                Raise(nameof(PowerWord)); Raise(nameof(PowerIcon)); Raise(nameof(HasPowerIcon)); Raise(nameof(PowerPrimary)); Raise(nameof(PowerBusy));
+                Raise(nameof(Reattached)); Raise(nameof(Starting));
                 StartCommand.RaiseCanExecuteChanged(); StopCommand.RaiseCanExecuteChanged(); RestartCommand.RaiseCanExecuteChanged();
                 KillCommand.RaiseCanExecuteChanged(); ChangeVersionCommand.RaiseCanExecuteChanged();
                 Raise(nameof(NeedsEula)); Raise(nameof(ShowLaunch)); Raise(nameof(LaunchSteps)); Raise(nameof(HasAddress));
             }
         };
+        Server.PropertyChanged += _onServer;
+        _layout = ServerPage.LayoutFor(_width, Server.IsRunning);
         Select(ServerSection.Console);
     }
+
+    // ---- what fits, and the header's one big button (ServerPage in Core, the same rules as the Mac app)
+
+    double _width = 900;
+    ServerPage.Layout _layout = ServerPage.LayoutFor(900, false);
+    /// <summary>The width of the content pane; the view reports it.</summary>
+    public double Width { get => _width; set { _width = value; Relayout(); } }
+    public bool RailNames => _layout.RailNames;
+    public bool ShowPlayers => _layout.ShowPlayers;
+    public double RailWidth => _layout.RailNames ? ServerPage.RailWide : ServerPage.RailNarrow;
+    public bool Narrow => _width < 700;
+    public double TitleSize => Narrow ? 24 : 32;
+    public double TitleSpacing => TitleSize * -0.03;
+
+    void Relayout()
+    {
+        _layout = ServerPage.LayoutFor(_width, Server.IsRunning);
+        Raise(nameof(RailNames)); Raise(nameof(ShowPlayers)); Raise(nameof(RailWidth)); Raise(nameof(Narrow)); Raise(nameof(TitleSize)); Raise(nameof(TitleSpacing));
+    }
+
+    ServerPage.Power Power => ServerPage.PowerFor(Server.Status);
+    public string PowerWord => Power.Word;
+    public string? PowerIcon => Power.Icon;
+    public bool HasPowerIcon => Power.Icon is not null;
+    public bool PowerPrimary => Power.Primary;
+    public bool PowerBusy => Power.Busy;
+    public AsyncCommand PowerCommand { get; }
+    /// <summary>What the big button does. Tests put their own here, so no real server is ever started by one.</summary>
+    public Func<ServerItemViewModel, Task> Starter { get; set; } = ServerActions.StartAsync;
+    public Action<ServerItemViewModel> Stopper { get; set; } = ServerActions.Stop;
+
+    public string? VersionTag => Server.Record.McVersion is { Length: > 0 } v ? $"MC {v}" : null;
+    public bool HasVersion => VersionTag is not null;
+    public bool Reattached => Server.IsRunning && Server.Runtime.Reattached;
+    public bool Starting => Server.Status == ServerStatus.Starting;
+    public string ChangeVersionWord => "Change version or loader…";
 
     public ViewModelBase? Section { get => _section; private set => Set(ref _section, value); }
     public ServerSection Current => _current;
@@ -113,7 +163,7 @@ public sealed class ServerDetailViewModel : ViewModelBase
     public AsyncCommand JoinCommand { get; }
 
     /// <summary>The address friends on this network type into Minecraft (the Network tab has tunnel and public options).</summary>
-    int ServerPort => Server.Record.ServerType.IsOmniHost() ? OmniHostAdapter.Port(Server.Record.Path) : Properties.Load(Server.Record.Path).GetInt("server-port", Server.Record.ServerType.IsBedrock() ? 19132 : 25565);
+    int ServerPort => LaunchInfo.Port(Server.Record);
     public string Address => LaunchInfo.Address(Net.LanIp(), ServerPort);
     public bool HasAddress => Server.IsRunning;
 
@@ -127,24 +177,16 @@ public sealed class ServerDetailViewModel : ViewModelBase
         if (!s.AppliesTo(Server.Record.ServerType)) s = ServerSection.Console;
         _current = s;
         foreach (var t in Tabs) t.IsActive = t.Section == s;
+        var old = _section;
         Section = SectionFactory.Create(s, Server, this);
+        (old as IDisposable)?.Dispose();      // it listens to the server: a page left behind would go on working
         Raise(nameof(Current));
     }
 
-    async Task StartAsync()
+    public void Dispose()
     {
-        var rec = Server.Record;
-        var problem = await JavaCheck.CheckAsync(rec);
-        if (problem is not null && !await JavaCheck.OfferFixAsync(rec, problem)) return;
-        try { Server.Runtime.Start(rec); AppServices.Store.Update(rec); }
-        catch (Core.Sharing.LeaseHeldException held)
-        {
-            // Another PC is running this shared server. Starting anyway is only right if that PC is really off.
-            if (!await Dialogs.Current.ConfirmAsync("Another PC is running this server", $"{held.Message}\n\nStarting it on two PCs at once can corrupt the world.", "Start anyway", true)) return;
-            try { Server.Runtime.Start(rec, forceShareLease: true); AppServices.Store.Update(rec); }
-            catch (Exception e) { Server.Runtime.Push(Core.Runtime.LogStream.System, e.Message); ToastService.Shared.Error(e.Message); }
-        }
-        catch (Exception e) { Server.Runtime.Push(Core.Runtime.LogStream.System, e.Message); ToastService.Shared.Error(e.Message); }
+        (_section as IDisposable)?.Dispose();
+        Server.PropertyChanged -= _onServer;
     }
 
     async Task RestartAsync()
@@ -152,6 +194,6 @@ public sealed class ServerDetailViewModel : ViewModelBase
         if (!Server.IsRunning) return;
         Server.Runtime.Stop();
         for (var i = 0; i < 120 && Server.IsRunning; i++) await Task.Delay(500);
-        await StartAsync();
+        await ServerActions.StartAsync(Server);
     }
 }

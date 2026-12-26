@@ -29,20 +29,26 @@ public sealed class RelayCommand(Action<object?> execute, Func<object?, bool>? c
     public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 
-/// <summary>Async command: ignores re-entry while running and reports failures through <see cref="Ui.Error"/>.</summary>
-public sealed class AsyncCommand(Func<object?, Task> run, Func<object?, bool>? canExecute = null) : ICommand
+/// <summary>
+/// Async command: ignores re-entry while running and reports failures through <see cref="Ui.Error"/>. Its button can show
+/// that it is working with <c>Classes.busy="{Binding XCommand.Running}"</c>.
+/// </summary>
+public sealed class AsyncCommand(Func<object?, Task> run, Func<object?, bool>? canExecute = null) : ICommand, INotifyPropertyChanged
 {
     public AsyncCommand(Func<Task> run, Func<bool>? canExecute = null) : this(_ => run(), canExecute is null ? null : _ => canExecute()) { }
     bool _busy;
     public event EventHandler? CanExecuteChanged;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public bool Running => _busy;
+    void Busy(bool on) { _busy = on; PropertyChanged?.Invoke(this, new(nameof(Running))); CanExecuteChanged?.Invoke(this, EventArgs.Empty); }
     public bool CanExecute(object? p) => !_busy && (canExecute?.Invoke(p) ?? true);
     public async void Execute(object? p)
     {
         if (_busy) return;
-        _busy = true; CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+        Busy(true);
         try { await run(p); }
         catch (Exception e) when (e is not OperationCanceledException) { Ui.Error?.Invoke(e); }
-        finally { _busy = false; CanExecuteChanged?.Invoke(this, EventArgs.Empty); }
+        finally { Busy(false); }
     }
     public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }

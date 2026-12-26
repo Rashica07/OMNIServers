@@ -5,182 +5,246 @@
              x:Class="CraftPanel.App.Views.AppSettingsView"
              x:DataType="vm:AppSettingsViewModel">
   <Grid RowDefinitions="Auto,*">
-    <Border Classes="panel" Padding="28,20,28,12"><TextBlock Text="OMNIServers settings" Classes="h1" /></Border>
-    <Grid Grid.Row="1" ColumnDefinitions="168,Auto,*">
-    <Border Classes="panel" Padding="8">
-      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <ItemsControl ItemsSource="{Binding Tabs}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:SettingsTabItem">
-              <RadioButton Classes="side" GroupName="settingsTabs" IsChecked="{Binding IsActive, Mode=OneWay}" Command="{Binding SelectCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="9"><c:Icon Kind="{Binding Icon}" Width="14" Height="14" /><TextBlock Text="{Binding Label}" /></StackPanel>
-              </RadioButton>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+    <Border Classes="panel" Padding="24,20,24,12" BorderBrush="{DynamicResource Cp.LineSoft}" BorderThickness="0,0,0,1"><TextBlock Text="OMNIServers settings" Classes="h1" /></Border>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*">
+    <!-- the same rows as the list of pages beside a server: names while the page keeps enough room, else only icons -->
+    <Border Classes="panel">
+      <ScrollViewer Name="Rail" Width="176" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+        <c:SideList Name="Pages" Margin="8" />
       </ScrollViewer>
     </Border>
     <Border Grid.Column="1" Width="1" Background="{DynamicResource Cp.LineSoft}" />
 
-    <ScrollViewer Grid.Column="2">
-      <Grid Margin="28,22" MaxWidth="700" HorizontalAlignment="Center">
+    <ScrollViewer Name="Body" Grid.Column="2">
+      <StackPanel Classes="page">
         <!-- ============ General ============ -->
-        <StackPanel Spacing="16" IsVisible="{Binding IsGeneral}">
-          <c:Card Title="Appearance" Icon="palette" Description="Pick the look you like.">
-            <ItemsControl ItemsSource="{Binding Themes}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:ThemeChoice">
-                  <Button Classes="ghost" Height="NaN" Width="140" Padding="10" Margin="0,0,10,10" Command="{Binding $parent[UserControl].((vm:AppSettingsViewModel)DataContext).SelectTheme}" CommandParameter="{Binding}" BorderThickness="2" Classes.sel="{Binding Selected}">
-                    <StackPanel Spacing="8">
-                      <Border Height="46" CornerRadius="6" Background="{Binding Bg}" Padding="6">
-                        <Grid ColumnDefinitions="*,Auto"><Border Background="{Binding Surface}" CornerRadius="4" Margin="0,0,6,0" /><Border Grid.Column="1" Width="16" Background="{Binding Accent}" CornerRadius="4" /></Grid>
-                      </Border>
-                      <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{Binding Label}" FontWeight="Medium" /><c:Icon Grid.Column="1" Kind="lock" Width="13" Height="13" IsVisible="{Binding Locked}" Foreground="{DynamicResource Cp.InkFaint}" /><c:Icon Grid.Column="1" Kind="check" Width="14" Height="14" IsVisible="{Binding Selected}" Foreground="{DynamicResource Cp.Accent}" /></Grid>
-                    </StackPanel>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </c:Card>
-
-          <c:Card Title="Updates" Icon="download" Description="New versions come from the OMNIServers releases page on GitHub. OMNIServers restarts to finish.">
-            <StackPanel Spacing="10">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="primary" Content="Check for updates" Command="{Binding CheckUpdateCommand}" />
-                <Button Classes="ghost" Content="{Binding InstallUpdateLabel}" Command="{Binding InstallUpdateCommand}" IsVisible="{Binding CanInstallUpdate}" />
+        <StackPanel Name="GeneralPage" Spacing="16" IsVisible="{Binding IsGeneral}">
+          <c:Card Title="Look" Icon="palette" Description="Dark or light, and the colour of the main buttons.">
+            <StackPanel Spacing="14">
+              <ItemsControl ItemsSource="{Binding Themes}" Margin="-6,0">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ThemeChoice">
+                    <Button Classes="swatch" Margin="6,0" Command="{Binding PickCommand}" AutomationProperties.Name="{Binding Label, StringFormat='{}{0} theme'}">
+                      <StackPanel Spacing="8">
+                        <Border Classes="swatchframe" Classes.on="{Binding Selected}" Height="84" CornerRadius="13" Padding="8" Background="{Binding Look.Backdrop.Brush}">
+                          <Grid ColumnDefinitions="52,5,*">
+                            <Border CornerRadius="7" Padding="6" Background="{Binding Look.Solid.Brush}">
+                              <StackPanel Spacing="5">
+                                <Border Height="10" CornerRadius="4" Background="{Binding Look.Accents.Accent.Brush}" />
+                                <Border Height="6" CornerRadius="2" Background="{Binding Look.Surface4.Brush}" /><Border Height="6" CornerRadius="2" Background="{Binding Look.Surface4.Brush}" />
+                              </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" CornerRadius="7" Padding="8" Background="{Binding Look.Solid.Brush}">
+                              <StackPanel Spacing="5">
+                                <Border Width="46" Height="6" CornerRadius="2" HorizontalAlignment="Left" Background="{Binding Look.Ink.Brush}" /><Border Width="70" Height="5" CornerRadius="2" HorizontalAlignment="Left" Background="{Binding Look.InkFaint.Brush}" />
+                              </StackPanel>
+                            </Border>
+                          </Grid>
+                        </Border>
+                        <TextBlock Text="{Binding Label}" Classes="small" HorizontalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel Spacing="8">
+                <TextBlock Text="Accent" Classes="label" />
+                <ItemsControl ItemsSource="{Binding Accents}" Margin="-4,0">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AccentChoice">
+                      <Button Classes="swatch" Margin="4,0" Command="{Binding PickCommand}" ToolTip.Tip="{Binding Label}" AutomationProperties.Name="{Binding Label, StringFormat='{}{0} accent'}">
+                        <StackPanel Spacing="6">
+                          <Border Classes="swatchframe accent" Classes.on="{Binding Selected}" CornerRadius="12" Padding="3">
+                            <Border Height="26" CornerRadius="9" Background="{Binding Shades.Accent.Brush}"><c:Icon Kind="check" Width="14" Height="14" StrokeWidth="3" Foreground="{Binding Shades.OnAccent.Brush}" IsVisible="{Binding Selected}" /></Border>
+                          </Border>
+                          <TextBlock Text="{Binding Label}" Classes="dim tiny" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
               </StackPanel>
-              <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding UpdateBusy}" />
-              <TextBlock Text="{Binding UpdateStatus}" Classes="dim small" TextWrapping="Wrap" />
-              <c:SettingRow Title="Check automatically" Hint="Looks for a new version when OMNIServers opens."><ToggleSwitch IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-            </StackPanel>
-          </c:Card>
-
-          <c:Card Title="Performance" Icon="gauge" Description="Light mode makes OMNIServers do less in the background, which helps on slow, small or remote PCs.">
-            <StackPanel Spacing="8">
-              <ComboBox ItemsSource="{x:Static vm:AppSettingsViewModel.LightChoices}" SelectedIndex="{Binding LightIndex, Mode=TwoWay}" MinWidth="240" HorizontalAlignment="Left" />
-              <TextBlock Text="{Binding LightStatus}" Classes="dim small" TextWrapping="Wrap" />
             </StackPanel>
           </c:Card>
 
           <c:Card Title="Defaults for new servers" Icon="sliders">
-            <StackPanel Spacing="16">
+            <StackPanel Spacing="12">
               <c:RamPicker RamMB="{Binding DefaultRam, Mode=TwoWay}" ShowPlayers="False" Follow="False" Kind="VanillaLike" />
               <c:Field Label="Default java" Hint="java = let OMNIServers pick (and install) a matching one."><TextBox Classes="mono" Text="{Binding DefaultJava, Mode=TwoWay}" /></c:Field>
-              <c:SettingRow Title="Keep servers running when I quit OMNIServers" Hint="Quitting won't stop your servers — the app re-adopts them next launch."><ToggleSwitch IsChecked="{Binding KeepOnQuit, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-              <c:SettingRow Title="Stay awake" Hint="Stops this computer sleeping on its own while OMNIServers is open, so scheduled starts and friends' connections keep working." IsVisible="{Binding KeepAwakeSupported}"><ToggleSwitch IsChecked="{Binding StayAwake, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-              <c:SettingRow Title="Keep running with the lid closed" Hint="Laptops normally sleep when you close the lid, which stops the server. This changes the lid action to Do nothing while it is on, and restores your old setting when you turn it off. Leave the laptop plugged in and somewhere it can breathe." IsVisible="{Binding KeepAwakeSupported}"><ToggleSwitch IsChecked="{Binding KeepLidClosed, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-              <c:SettingRow Title="Expert mode" Hint="Shows the raw server.properties editor and other power tools."><ToggleSwitch IsChecked="{Binding Expert, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
+              <c:SettingRow Title="Keep servers running when I quit OMNIServers" Hint="Quitting won't stop your servers — the app re-adopts them next launch."><c:Switch IsChecked="{Binding KeepOnQuit, Mode=TwoWay}" /></c:SettingRow>
+              <c:SettingRow Title="Stay awake" Hint="Stops this computer sleeping on its own while OMNIServers is open, so scheduled starts and friends' connections keep working." IsVisible="{Binding KeepAwakeSupported}"><c:Switch IsChecked="{Binding StayAwake, Mode=TwoWay}" /></c:SettingRow>
+              <c:SettingRow Title="Keep running with the lid closed" Hint="Laptops normally sleep when you close the lid, which stops the server. This changes the lid action to Do nothing while it is on, and restores your old setting when you turn it off. Leave the laptop plugged in and somewhere it can breathe." IsVisible="{Binding KeepAwakeSupported}"><c:Switch IsChecked="{Binding KeepLidClosed, Mode=TwoWay}" /></c:SettingRow>
+              <c:SettingRow Title="Expert mode" Hint="Shows the raw server.properties editor and other power tools."><c:Switch IsChecked="{Binding Expert, Mode=TwoWay}" /></c:SettingRow>
+            </StackPanel>
+          </c:Card>
+
+          <c:Card Title="Light mode" Icon="gauge" Description="Light mode makes OMNIServers do less in the background, which helps on slow, small or remote PCs.">
+            <StackPanel Spacing="8">
+              <ComboBox ItemsSource="{x:Static vm:AppSettingsViewModel.LightChoices}" SelectedIndex="{Binding LightIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+              <TextBlock Text="{Binding LightStatus}" Classes="dim small" TextWrapping="Wrap" />
             </StackPanel>
           </c:Card>
 
           <c:Card Title="Players &amp; chat" Icon="message-circle">
-            <StackPanel Spacing="16">
-              <c:SettingRow Title="Tell me when players join or leave" Hint="A pop-up in the corner of OMNIServers, and a notification from the tray when it's minimised. Advancements too."><ToggleSwitch IsChecked="{Binding NotifyJoins, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-              <c:SettingRow Title="Also notify for every chat message" Hint="Can get noisy on a busy server."><ToggleSwitch IsChecked="{Binding NotifyChat, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
+            <StackPanel Spacing="12">
+              <c:SettingRow Title="Tell me when players join or leave" Hint="A message at the bottom of OMNIServers, and a notification from the tray when it's minimised. Advancements too."><c:Switch IsChecked="{Binding NotifyJoins, Mode=TwoWay}" /></c:SettingRow>
+              <c:SettingRow Title="Also notify for every chat message" Hint="Can get noisy on a busy server."><c:Switch IsChecked="{Binding NotifyChat, Mode=TwoWay}" /></c:SettingRow>
               <c:Field Label="Your name in chat" Hint="{Binding ChatNameHint}"><TextBox Text="{Binding ChatName, Mode=TwoWay}" PlaceholderText="Host" /></c:Field>
             </StackPanel>
+          </c:Card>
+        </StackPanel>
+
+        <!-- ============ Privacy: every question, what was answered, and the way back (design.md "The Privacy page") ============ -->
+        <StackPanel Name="PrivacyPage" Spacing="16" IsVisible="{Binding IsPrivacy}">
+          <c:Card Title="Opening servers to the internet" Icon="globe" Description="A free tunnel through bore.pub gives a Java server an address that works from anywhere.">
+            <StackPanel Spacing="12">
+              <c:SettingRow Title="Open a free join link automatically" Hint="{Binding TunnelStatus}"><c:Switch IsChecked="{Binding TunnelAllowed, Mode=TwoWay}" /></c:SettingRow>
+              <TextBlock Name="TunnelNote" Text="The link opens when you press “Start tunnel” in Network. Network then shows it first, with its own invite; the address chip keeps your network address." Classes="faint small" TextWrapping="Wrap" />
+              <Button Classes="sm" Content="Ask me again" Command="{Binding AskTunnelAgainCommand}" IsVisible="{Binding HasTunnelAnswer}" HorizontalAlignment="Left" />
+            </StackPanel>
+          </c:Card>
+          <c:Card Title="Downloading and running servers" Icon="download" Description="OMNIServers downloads server files, and Java if it is missing, and runs them on this computer.">
+            <TextBlock Name="DownloadStatus" Text="{Binding DownloadStatus}" TextWrapping="Wrap" />
+          </c:Card>
+          <c:Card Title="Minecraft's EULA" Icon="file" Description="The licence of Mojang, who make Minecraft.">
+            <TextBlock Text="Never remembered. You are asked for every new server." TextWrapping="Wrap" />
+          </c:Card>
+          <c:Card Title="Updates" Icon="refresh">
+            <c:SettingRow Title="Look for updates automatically" Hint="Asks GitHub for the newest version when OMNIServers opens."><c:Switch IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" /></c:SettingRow>
           </c:Card>
         </StackPanel>
 
         <!-- ============ Account ============ -->
         <StackPanel Spacing="16" IsVisible="{Binding IsAccount}">
           <c:Card Title="This install" Icon="user" Description="A random id for this install of OMNIServers — not you, not your servers' content. Nothing leaves this PC on its own.">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"><Border Background="{DynamicResource Cp.Surface3}" CornerRadius="6" Padding="12,8"><SelectableTextBlock Text="{Binding InstallId}" Classes="mono" /></Border><Button Grid.Column="1" Classes="ghost" Content="Copy" Command="{Binding CopyCommand}" CommandParameter="{Binding InstallId}" /></Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"><Border Classes="value"><SelectableTextBlock Text="{Binding InstallId}" Classes="mono" /></Border><Button Grid.Column="1" Content="Copy" Command="{Binding CopyCommand}" CommandParameter="{Binding InstallId}" /></Grid>
           </c:Card>
           <c:Card Title="App lock" Icon="lock" Description="Ask for a PIN or password every time OMNIServers opens. It's stored as an Argon2id hash — never the PIN itself.">
             <StackPanel Spacing="12">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="primary" Content="Set or change PIN" Command="{Binding SetPinCommand}" />
-                <Button Classes="ghost" Content="Turn off" Command="{Binding RemovePinCommand}" IsVisible="{Binding LockSet}" />
+                <Button Classes="primary sm" Content="Set or change PIN" Classes.busy="{Binding SetPinCommand.Running}" Command="{Binding SetPinCommand}" />
+                <Button Classes="sm" Content="Turn off" Classes.busy="{Binding RemovePinCommand.Running}" Command="{Binding RemovePinCommand}" IsVisible="{Binding LockSet}" />
               </StackPanel>
               <TextBlock Text="{Binding LockMessage}" Classes="dim" IsVisible="{Binding HasLockMessage}" TextWrapping="Wrap" />
             </StackPanel>
           </c:Card>
         </StackPanel>
 
+        <!-- ============ Updates ============ -->
+        <StackPanel Name="UpdatesPage" Spacing="16" IsVisible="{Binding IsUpdates}">
+          <c:Card Title="Updates" Icon="download" Description="{Binding Version, StringFormat='OMNIServers {0}. New versions come from the OMNIServers releases page on GitHub.'}">
+            <StackPanel Spacing="10">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="primary sm" Content="Check for updates" Classes.busy="{Binding CheckUpdateCommand.Running}" Command="{Binding CheckUpdateCommand}" />
+                <Button Classes="sm" Content="{Binding InstallUpdateLabel}" Classes.busy="{Binding InstallUpdateCommand.Running}" Command="{Binding InstallUpdateCommand}" IsVisible="{Binding CanInstallUpdate}" />
+              </StackPanel>
+              <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding UpdateBusy}" />
+              <TextBlock Text="{Binding UpdateStatus}" Classes="dim small" TextWrapping="Wrap" IsVisible="{Binding UpdateStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <c:SettingRow Title="Check automatically" Hint="Looks for a new version when OMNIServers opens."><c:Switch IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" /></c:SettingRow>
+            </StackPanel>
+          </c:Card>
+        </StackPanel>
+
         <!-- ============ Java ============ -->
-        <StackPanel Spacing="16" IsVisible="{Binding IsJava}">
-          <c:Card Title="Java on this PC" Icon="cpu" Description="Minecraft servers run on Java. OMNIServers finds the ones you have and can install verified Eclipse Temurin runtimes for you.">
-            <c:Card.Actions><Button Classes="ghost sm" Content="Refresh" Command="{Binding RefreshJavaCommand}" /></c:Card.Actions>
-            <StackPanel Spacing="8">
-              <TextBlock Text="{Binding JavaMessage}" Classes="dim" IsVisible="{Binding HasJavaMessage}" TextWrapping="Wrap" />
-              <ItemsControl ItemsSource="{Binding Runtimes}">
+        <StackPanel Name="JavaPage" Spacing="16" IsVisible="{Binding IsJava}">
+          <c:Card Title="Java runtimes" Icon="cpu" Description="Minecraft needs a matching Java: 1.20.5+ needs 21, 1.18–1.20.4 needs 17, 26.x needs 25. OMNIServers can install a verified Eclipse Temurin runtime for you — checksum-checked, kept in its own folder, never touching your system Java.">
+            <StackPanel Spacing="10">
+              <ItemsControl ItemsSource="{Binding Features}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:RuntimeRow">
-                    <Border Padding="0,8" BorderBrush="{DynamicResource Cp.LineSoft}" BorderThickness="0,0,0,1"><StackPanel Spacing="2"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" /><TextBlock Text="{Binding Path}" Classes="mono faint small" TextTrimming="CharacterEllipsis" /></StackPanel></Border>
+                  <DataTemplate x:DataType="vm:JavaChoice">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,4">
+                      <TextBlock Text="{Binding Title}" FontWeight="Medium" VerticalAlignment="Center" />
+                      <Border Grid.Column="1" Classes="badge ok" IsVisible="{Binding Installed}" VerticalAlignment="Center"><TextBlock Text="Installed" /></Border>
+                      <Button Grid.Column="2" Classes="sm" Content="Install" IsVisible="{Binding NotInstalled}" Classes.busy="{Binding Installing}" Command="{Binding $parent[UserControl].((vm:AppSettingsViewModel)DataContext).InstallJavaCommand}" CommandParameter="{Binding Feature}" />
+                      <Button Grid.Column="2" Classes="sm danger" Content="Remove" IsVisible="{Binding Installed}" Command="{Binding $parent[UserControl].((vm:AppSettingsViewModel)DataContext).RemoveJavaCommand}" CommandParameter="{Binding Feature}" />
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              <TextBlock Text="{Binding JavaMessage}" Classes="dim small" IsVisible="{Binding HasJavaMessage}" TextWrapping="Wrap" />
             </StackPanel>
           </c:Card>
-          <c:Card Title="Install a runtime" Icon="cloud-download" Description="Java 25 for Minecraft 26.x, 21 for 1.20.5–1.21.x, 17 for 1.18–1.20.4.">
-            <ItemsControl ItemsSource="{Binding Features}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:UInt32">
-                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,5">
-                    <TextBlock Text="{Binding StringFormat='Eclipse Temurin {0}'}" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Classes="primary sm" Content="Install" Command="{Binding $parent[UserControl].((vm:AppSettingsViewModel)DataContext).InstallJavaCommand}" CommandParameter="{Binding}" />
-                    <Button Grid.Column="2" Classes="ghost sm" Content="Remove" Command="{Binding $parent[UserControl].((vm:AppSettingsViewModel)DataContext).RemoveJavaCommand}" CommandParameter="{Binding}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </c:Card>
-        </StackPanel>
-
-        <!-- ============ Backups ============ -->
-        <StackPanel Spacing="16" IsVisible="{Binding IsBackups}">
-          <c:Card Title="Backup retention" Icon="archive" Description="Applies to every server after each new backup. Backups made just before a restore are never removed.">
-            <StackPanel Spacing="16">
-              <c:SettingRow Title="Keep the newest" Hint="Ignored when smart retention is on."><NumericUpDown Value="{Binding BackupKeep, Mode=TwoWay}" Minimum="1" Maximum="200" FormatString="0" Width="110" /></c:SettingRow>
-              <c:SettingRow Title="Smart retention" Hint="Keep everything from the last day, then the newest of each day for a week."><ToggleSwitch IsChecked="{Binding Tiered, Mode=TwoWay}" OnContent="" OffContent="" /></c:SettingRow>
-            </StackPanel>
-          </c:Card>
-        </StackPanel>
-
-        <!-- ============ Diagnostics ============ -->
-        <StackPanel Spacing="16" IsVisible="{Binding IsDiagnostics}">
-          <c:Card Title="Health check" Icon="activity" Description="Java, disk space, ports, network.">
-            <c:Card.Actions><Button Classes="ghost sm" Content="Run again" Command="{Binding RunChecksCommand}" /></c:Card.Actions>
-            <StackPanel Spacing="4">
-              <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding Checking}" />
-              <ItemsControl ItemsSource="{Binding Checks}">
+          <c:Card Title="Found on this PC" Icon="search">
+            <c:Card.Actions><Button Classes="sm" Content="Refresh" Command="{Binding RefreshJavaCommand}" /></c:Card.Actions>
+            <StackPanel Spacing="8">
+              <c:Skeleton Rows="2" IsVisible="{Binding JavaLoading}" />
+              <c:Banner Classes="bad" Title="Couldn't look for Java" Message="{Binding JavaListError}" IsVisible="{Binding HasJavaListError}">
+                <Button Classes="sm" Content="Try again" Command="{Binding RefreshJavaCommand}" />
+              </c:Banner>
+              <c:EmptyState Compact="True" Icon="search" Title="No Java found" Message="No Java found. Install one above." IsVisible="{Binding NoJava}" />
+              <ItemsControl ItemsSource="{Binding Runtimes}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:CheckRow">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,7">
-                      <c:Icon Kind="{Binding Icon}" Width="17" Height="17" VerticalAlignment="Top" Foreground="{DynamicResource Cp.InkDim}" />
-                      <StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" /><TextBlock Text="{Binding Detail}" Classes="dim small" TextWrapping="Wrap" /></StackPanel>
+                  <DataTemplate x:DataType="vm:RuntimeRow">
+                    <Grid ColumnDefinitions="64,*" ColumnSpacing="8" Margin="0,3">
+                      <TextBlock Text="{Binding Title}" Classes="small" FontWeight="Medium" VerticalAlignment="Center" />
+                      <SelectableTextBlock Grid.Column="1" Text="{Binding Path}" Classes="mono dim tiny" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" VerticalAlignment="Center" />
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
           </c:Card>
-          <c:Card Title="Something not working?" Icon="alert" Description="Save a report with what's on this PC, the error log and a server's console. Names, IP addresses and passwords are removed. Send it to whoever is helping you.">
-            <Button Classes="primary" Content="Report a problem…" Command="{Binding ReportProblemCommand}" HorizontalAlignment="Left" />
+        </StackPanel>
+
+        <!-- ============ Backups ============ -->
+        <StackPanel Name="BackupsPage" Spacing="16" IsVisible="{Binding IsBackups}">
+          <c:Card Title="Local backup retention" Icon="archive" Description="How many zip backups each server keeps before the oldest scheduled ones are pruned. Pre-restore safety backups are never pruned.">
+            <StackPanel Spacing="12">
+              <c:SettingRow Title="Keep the newest" Hint="Ignored when smart retention is on."><NumericUpDown Value="{Binding BackupKeep, Mode=TwoWay}" Minimum="1" Maximum="200" FormatString="0" /></c:SettingRow>
+              <c:SettingRow Title="Smart retention" Hint="Keep everything from the last day, then the newest of each day for a week."><c:Switch IsChecked="{Binding Tiered, Mode=TwoWay}" /></c:SettingRow>
+            </StackPanel>
+          </c:Card>
+        </StackPanel>
+
+        <!-- ============ Diagnostics ============ -->
+        <StackPanel Name="DiagnosticsPage" Spacing="16" IsVisible="{Binding IsDiagnostics}">
+          <c:Card Title="Health check" Icon="activity" Description="Java, disk space, ports, network.">
+            <StackPanel Spacing="8">
+              <Button Classes="primary sm" Content="Run health check" Classes.busy="{Binding RunChecksCommand.Running}" Command="{Binding RunChecksCommand}" HorizontalAlignment="Left" />
+              <c:Skeleton Rows="3" IsVisible="{Binding Checking}" />
+              <c:Banner Classes="bad" Title="The health check didn't finish" Message="{Binding CheckError}" IsVisible="{Binding HasCheckError}">
+                <Button Classes="sm" Content="Try again" Command="{Binding RunChecksCommand}" />
+              </c:Banner>
+              <c:EmptyState Compact="True" Icon="activity" Title="Not checked yet" Message="Press Run health check." IsVisible="{Binding NoChecks}" />
+              <ItemsControl ItemsSource="{Binding Checks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CheckRow">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,5">
+                      <c:Icon Kind="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Top" Foreground="{DynamicResource Cp.InkDim}" />
+                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="{Binding Name}" Classes="small" FontWeight="Medium" TextWrapping="Wrap" /><TextBlock Text="{Binding Detail}" Classes="faint tiny" TextWrapping="Wrap" /></StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:Card>
+          <c:Card Title="Report a problem" Icon="alert" Description="Save a report with what's on this PC, the error log and a server's console. Names, IP addresses and passwords are removed. Send it to whoever is helping you.">
+            <Button Classes="primary sm" Content="Report a problem…" Command="{Binding ReportProblemCommand}" HorizontalAlignment="Left" />
           </c:Card>
         </StackPanel>
 
         <!-- ============ About ============ -->
-        <StackPanel Spacing="16" IsVisible="{Binding IsAbout}">
+        <StackPanel Name="AboutPage" Spacing="16" IsVisible="{Binding IsAbout}">
           <c:Card Title="OMNIServers" Icon="info">
-            <StackPanel Spacing="12">
-              <StackPanel Orientation="Horizontal" Spacing="14"><Image Source="avares://CraftPanel/Assets/glyph.png" Width="48" Height="48" /><StackPanel VerticalAlignment="Center"><TextBlock Text="OMNIServers for Windows" Classes="h3" /><TextBlock Text="{Binding Version, StringFormat='Version {0}'}" Classes="faint" /></StackPanel></StackPanel>
-              <c:Field Label="Your data"><StackPanel Orientation="Horizontal" Spacing="8"><SelectableTextBlock Text="{Binding DataFolder}" Classes="mono dim small" VerticalAlignment="Center" /><Button Classes="ghost sm" Content="Open" Command="{Binding OpenDataCommand}" /></StackPanel></c:Field>
-              <Button Classes="ghost" Content="Open the servers folder" Command="{Binding OpenServersCommand}" HorizontalAlignment="Left" />
-              <StackPanel Orientation="Horizontal" Spacing="8"><Button Classes="ghost" Content="Join the Discord" Command="{Binding OpenDiscordCommand}" /><Button Classes="ghost" Content="Source code (GPL-3.0)" Command="{Binding OpenSourceCommand}" /></StackPanel>
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="12"><Image Source="avares://CraftPanel/Assets/mark.png" Width="40" Height="40" /><StackPanel VerticalAlignment="Center"><TextBlock Text="OMNIServers" Classes="cardtitle" /><TextBlock Text="{Binding VersionLine}" Classes="faint small" /></StackPanel></StackPanel>
+              <TextBlock Text="Run your own Minecraft server — without the config files, the terminal, or the port-forwarding headache." Classes="dim small" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8"><Button Classes="sm" Content="Join the Discord" Command="{Binding OpenDiscordCommand}" /><Button Classes="sm" Content="Source code (GPL-3.0)" Command="{Binding OpenSourceCommand}" /></StackPanel>
+              <TextBlock Text="Allo typeface (SIL OFL 1.1). Icons from Lucide (ISC)." Classes="faint small" TextWrapping="Wrap" />
+              <c:Field Label="Your data"><Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"><SelectableTextBlock Text="{Binding DataFolder}" Classes="mono dim tiny" TextWrapping="Wrap" VerticalAlignment="Center" /><Button Grid.Column="1" Classes="sm" Content="Open" Command="{Binding OpenDataCommand}" /></Grid></c:Field>
+              <Button Classes="sm" Content="Open the servers folder" Command="{Binding OpenServersCommand}" HorizontalAlignment="Left" />
             </StackPanel>
           </c:Card>
           <c:Card Title="Credits" Icon="heart">
             <StackPanel Spacing="6">
-              <TextBlock Text="Built with Avalonia UI (MIT). Icons from Lucide (ISC). Space Grotesk (SIL OFL 1.1)." Classes="dim" TextWrapping="Wrap" />
-              <TextBlock Text="Live maps by BlueMap (MIT). Java runtimes from Eclipse Temurin (GPLv2 + Classpath Exception). Mods and modpacks from Modrinth." Classes="dim" TextWrapping="Wrap" />
+              <TextBlock Text="Built with Avalonia UI (MIT). Live maps by BlueMap (MIT). Java runtimes from Eclipse Temurin (GPLv2 + Classpath Exception). Mods and modpacks from Modrinth." Classes="dim small" TextWrapping="Wrap" />
               <TextBlock Text="OMNIServers is not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB." Classes="faint small" TextWrapping="Wrap" />
             </StackPanel>
           </c:Card>
         </StackPanel>
-      </Grid>
+      </StackPanel>
     </ScrollViewer>
     </Grid>
   </Grid>

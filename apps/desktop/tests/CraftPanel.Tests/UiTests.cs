@@ -52,7 +52,7 @@ public class UiTests
         var vm = (MainViewModel)w.DataContext!;
         Assert.True(vm.Overview.Empty);
         Assert.True(vm.Overview.QuickIdle);
-        Assert.True(vm.Overview.QuickCreateCommand.CanExecute(null));
+        Assert.False(vm.Overview.QuickCreateCommand.CanExecute(null));       // not before Minecraft's EULA is accepted
         Shot.Save(w, "first-run-welcome");
         w.Close();
     }
@@ -161,7 +161,7 @@ public class UiTests
     }
 
     [AvaloniaTheory]
-    [InlineData(SettingsTab.General)] [InlineData(SettingsTab.Account)] [InlineData(SettingsTab.Java)]
+    [InlineData(SettingsTab.General)] [InlineData(SettingsTab.Privacy)] [InlineData(SettingsTab.Account)] [InlineData(SettingsTab.Updates)] [InlineData(SettingsTab.Java)]
     [InlineData(SettingsTab.Backups)] [InlineData(SettingsTab.Diagnostics)] [InlineData(SettingsTab.About)]
     public void AppSettingsTabRenders(SettingsTab tab)
     {
@@ -176,46 +176,13 @@ public class UiTests
     }
 
     [AvaloniaTheory]
-    [InlineData(WizardMode.Custom)] [InlineData(WizardMode.QuickStart)]
-    public void WizardRenders(WizardMode mode)
-    {
-        using var t = Shot.Seed();
-        CraftPanel.App.Services.Palette.Dark.Apply(Avalonia.Application.Current!);
-        var vm = new CreateWizardViewModel(mode);
-        var w = new CraftPanel.App.Views.CreateWizardWindow(vm);
-        Shot.Save(w, "wizard-" + mode.ToString().ToLowerInvariant() + "-1");
-        if (mode == WizardMode.QuickStart) { vm.PickTemplateCommand.Execute(CreateWizardViewModel.Templates[1]); vm.NextTemplateCommand.Execute(null); }
-        else { vm.PickLoaderCommand.Execute(CreateWizardViewModel.LoaderChoices[1]); }
-        Shot.Save(w, "wizard-" + mode.ToString().ToLowerInvariant() + "-2");
-        w.Close();
-    }
-
-    [AvaloniaFact]
-    public void GameCardsSkipVersionStepAndHideJavaSettings()
-    {
-        using var t = Shot.Seed();
-        CraftPanel.App.Services.Palette.Dark.Apply(Avalonia.Application.Current!);
-        var vm = new CreateWizardViewModel(WizardMode.Custom);
-        var w = new CraftPanel.App.Views.CreateWizardWindow(vm);
-        Shot.Save(w, "wizard-games-1");
-        var fivem = CreateWizardViewModel.LoaderChoices.First(c => c.Game == CraftPanel.Core.ServerType.FiveM);
-        vm.PickLoaderCommand.Execute(fivem);
-        Assert.Equal(WizardStep.Details, vm.Step);
-        Assert.True(vm.IsGameServer); Assert.False(vm.ShowWorldSettings); Assert.Equal("Set up your FiveM server", vm.StepTitle); Assert.Equal("My FiveM Server", vm.Name);
-        Shot.Save(w, "wizard-games-2");
-        vm.BackCommand.Execute(null);
-        Assert.Equal(WizardStep.Loader, vm.Step); Assert.False(vm.IsGameServer);
-        w.Close();
-    }
-
-    [AvaloniaTheory]
-    [InlineData("light")] [InlineData("midnight")] [InlineData("sunset")]
-    public void ThemesRender(string theme)
+    [InlineData("dark", "crimson")] [InlineData("light", "crimson")] [InlineData("dark", "blue")] [InlineData("light", "neutral")]
+    public void ThemesRender(string theme, string accent)
     {
         using var t = Shot.Seed();
         var w = OpenServer(0, rt => { rt.ForceStateForTest(ServerStatus.Running); rt.Push(LogStream.Stdout, "[12:00:05] [Server thread/INFO]: Done (4.2s)! For help, type \"help\""); });
-        CraftPanel.App.Services.Palette.ByName(theme).Apply(Avalonia.Application.Current!);
-        Shot.Save(w, "theme-" + theme);
+        CraftPanel.App.Services.Palette.Make(theme, accent).Apply(Avalonia.Application.Current!);
+        Shot.Save(w, $"theme-{theme}-{accent}");
         w.Close();
         CraftPanel.App.Services.Palette.Dark.Apply(Avalonia.Application.Current!);
     }

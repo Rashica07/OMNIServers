@@ -31,7 +31,7 @@ public sealed record ProcResult(int ExitCode, string StdOut, string StdErr, bool
     public bool Success => ExitCode == 0 && !TimedOut;
 }
 
-/// <summary>Runs a program and drains both pipes concurrently (no pipe-fill deadlocks), never showing a console window.</summary>
+/// <summary>Runs a program and drains both pipes concurrently (no pipe-fill deadlocks), never showing a console window. Cancelling ends the program too.</summary>
 public static class Proc
 {
     public static async Task<ProcResult?> RunAsync(string exe, IEnumerable<string> args, string? cwd = null,
@@ -55,7 +55,7 @@ public static class Proc
         if (timeout is { } t) cts.CancelAfter(t);
         var timedOut = false;
         try { await p.WaitForExitAsync(cts.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             timedOut = true;
             try { p.Kill(entireProcessTree: true); } catch { }

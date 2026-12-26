@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using CraftPanel.App.Services;
 using CraftPanel.App.ViewModels;
 using CraftPanel.App.Views;
@@ -61,6 +63,17 @@ public class FeatureUiTests
         for (var i = 0; i < 200 && vm.Snapshots.Count < 3; i++) { await Task.Delay(50); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
         Assert.Equal(3, vm.Snapshots.Count);
         Assert.Equal(3, SnapshotManager.List(rec.Path).Count);
+
+        // going back to one: only the pressed button shows the ring, "Snapshot now" just waits
+        Dialogs.Current = new FakeDialogs().Also(d => d.Confirms.Enqueue(true));
+        for (var i = 0; i < 200 && vm.Busy; i++) { await Task.Delay(20); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+        IEnumerable<Button> Working() => w.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("busy"));
+        Assert.Empty(Working());
+        var id = vm.Snapshots[1].Id;
+        vm.RestoreSnapshotCommand.Execute(id);                       // it can't end before this thread runs its jobs again
+        Assert.True(vm.Busy); Assert.Equal(("Restore", id), Working().Select(b => ((string)b.Content!, (string)b.CommandParameter!)).Single());
+        for (var i = 0; i < 200 && vm.Busy; i++) { await Task.Delay(50); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+        Assert.False(vm.Busy); Assert.Empty(Working());
         w.Close();
     }
 
@@ -88,6 +101,9 @@ public class FeatureUiTests
             File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var tm = TunnelManager.Shared;
             tm.ExecutableOverride = script;
+            var dialogs = new FakeDialogs(); dialogs.TunnelReplies.Enqueue(PermissionRules.Reply.Once);
+            Dialogs.Current = dialogs;                               // after the window, which installs its own
+            var worked = false; vm.PropertyChanged += (_, _) => worked |= vm.TunnelBusy;
             try
             {
                 vm.StartTunnelCommand.Execute(null);
@@ -95,6 +111,7 @@ public class FeatureUiTests
                 Assert.Equal("bore.pub:41999", vm.TunnelAddress);
                 Assert.Equal("bore.pub:41999", vm.Recommended);      // the tunnel address is what friends are told first
                 Assert.Contains("Free tunnel", vm.RecommendedLabel);
+                Assert.True(worked, "the button shows that it is working"); Assert.False(vm.TunnelBusy);
                 Shot.Save(w, "network-tunnel-on");
             }
             finally { tm.StopAll(); tm.ExecutableOverride = null; }
@@ -155,11 +172,12 @@ public class FeatureUiTests
     }
 
     [AvaloniaFact]
-    public void WorldsTabOffersLevelDatEditing()
+    public async Task WorldsTabOffersLevelDatEditing()
     {
         using var t = Shot.Seed();
         Populate(AppServices.Store.All[0].Path);
         var w = Open(0, ServerSection.Worlds);
+        await Section<WorldsViewModel>(w).Loaded;      // the worlds are sized off the UI thread
         Assert.True(Section<WorldsViewModel>(w).Worlds.Single().HasLevelDat);
         Shot.Save(w, "worlds-leveldat");
         w.Close();
@@ -291,6 +309,8 @@ public class FeatureUiTests
                 Assert.Contains("Start does nothing", report); Assert.Contains("example error", report);
             }
             Shot.Save(w, "report-window-saved");
+            var page = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.ScrollViewer>().First();
+            Assert.True(page.Extent.Height <= page.Viewport.Height, $"the last button is cut off: {page.Extent.Height} in {page.Viewport.Height}");
             w.Close();
         }
         finally { ReportBuilder.OutputFolderOverride = null; }

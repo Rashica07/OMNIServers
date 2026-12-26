@@ -62,6 +62,7 @@ public sealed class HelpViewModel : ViewModelBase
     public string TopicSummary => _selected?.Summary ?? "";
     public bool HasNotes => _selected?.Notes is { Length: > 0 };
     public IReadOnlyList<string> Notes => _selected?.Notes ?? [];
+    public string NotesText => string.Join("\n", Notes.Select(n => "•  " + n));
 
     // ---- tour -----------------------------------------------------------------------------------------
 
@@ -102,7 +103,7 @@ public sealed class HelpViewModel : ViewModelBase
     {
         Steps.Clear();
         if (_selected is { } t) for (var i = 0; i < t.Steps.Length; i++) Steps.Add(new StepRow(i + 1, t.Steps[i].Text, t.Steps[i].Action));
-        foreach (var n in new[] { nameof(HasSelected), nameof(TopicTitle), nameof(TopicSummary), nameof(HasNotes), nameof(Notes) }) Raise(n);
+        foreach (var n in new[] { nameof(HasSelected), nameof(TopicTitle), nameof(TopicSummary), nameof(HasNotes), nameof(Notes), nameof(NotesText) }) Raise(n);
     }
 
     void RaiseTour()

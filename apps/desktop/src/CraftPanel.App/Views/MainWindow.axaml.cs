@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Platform.Storage;
 using CraftPanel.Core;
 using CraftPanel.Core.Adapters;
@@ -17,13 +20,14 @@ public partial class MainWindow : Window
         Dialogs.Current = new DialogService(this);
         Ui.Error = e => ToastService.Shared.Error(e.Message);
         PlayerNotifier.IsAppActive = () => IsActive;
-        void ApplyWidth() => Root.ColumnDefinitions[0].Width = new GridLength(AppServices.Settings.SidebarCollapsed ? 76 : 256);
+        void ApplyWidth() => Side.Width = AppServices.Settings.SidebarCollapsed ? 76 : 250;
         ApplyWidth();
         if (DataContext is MainViewModel main) main.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.SidebarCollapsed)) ApplyWidth(); };
         // Drop a server folder anywhere on the window to add it.
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = DroppedFolder(e) is not null ? DragDropEffects.Copy : DragDropEffects.None);
         AddHandler(DragDrop.DropEvent, OnDropFolder);
+        AddHandler(PointerPressedEvent, OnServerPressed, RoutingStrategies.Tunnel);
     }
 
     static string? DroppedFolder(DragEventArgs e) =>
@@ -38,29 +42,33 @@ public partial class MainWindow : Window
 
     static ServerItemViewModel? Item(object? sender) => (sender as Control)?.DataContext as ServerItemViewModel;
 
-    void OnServerMenuStart(object? s, Avalonia.Interactivity.RoutedEventArgs e)
+    /// <summary>Opens the menu of the server that was right-clicked, or of the chosen one with the menu key.</summary>
+    void OnServerMenu(object? sender, ContextRequestedEventArgs e)
     {
-        if (Item(s) is { } i) try { i.Runtime.Start(i.Record); AppServices.Store.Update(i.Record); } catch (Exception ex) { ToastService.Shared.Error($"{i.Name}: {ex.Message}"); }
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(true) is not { DataContext: ServerItemViewModel item } row
+            || !this.TryFindResource("ServerMenu", out var found) || found is not ContextMenu menu) return;
+        menu.DataContext = item;
+        menu.Open(row);
+        e.Handled = true;
     }
-    void OnServerMenuStop(object? s, Avalonia.Interactivity.RoutedEventArgs e)
+
+    /// <summary>A list chooses a row on a right click too, which would open the server behind its menu.</summary>
+    static void OnServerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (Item(s) is { } i) try { i.Runtime.Stop(); } catch (Exception ex) { ToastService.Shared.Error(ex.Message); }
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBox>(true)?.Classes.Contains("servers") == true && e.GetCurrentPoint(null).Properties.IsRightButtonPressed) e.Handled = true;
     }
-    void OnServerMenuFolder(object? s, Avalonia.Interactivity.RoutedEventArgs e) { if (Item(s) is { } i) Dialogs.Current.OpenFolder(i.Record.Path); }
-    void OnServerMenuCopyPath(object? s, Avalonia.Interactivity.RoutedEventArgs e) { if (Item(s) is { } i) { Dialogs.Current.CopyText(i.Record.Path); ToastService.Shared.Show("Copied", i.Record.Path, "check-circle", "ok"); } }
-    async void OnServerMenuRemove(object? s, Avalonia.Interactivity.RoutedEventArgs e)
+
+    void OnServerMenuOpen(object? s, RoutedEventArgs e) { if (Item(s) is { } i) (DataContext as MainViewModel)?.Open(i.Id); }
+    async void OnServerMenuMove(object? s, RoutedEventArgs e)
+    {
+        if (Item(s) is { } i && await ServerActions.MoveToOmniHostAsync(i.Record) is { } made && DataContext is MainViewModel main) main.Open(made);
+    }
+    void OnServerMenuFolder(object? s, RoutedEventArgs e) { if (Item(s) is { } i) Dialogs.Current.OpenFolder(i.Record.Path); }
+    void OnServerMenuCopyPath(object? s, RoutedEventArgs e) { if (Item(s) is { } i) { Dialogs.Current.CopyText(i.Record.Path); ToastService.Shared.Show("Copied", i.Record.Path, "check-circle", "ok"); } }
+    async void OnServerMenuRemove(object? s, RoutedEventArgs e)
     {
         if (Item(s) is not { } i) return;
         if (!await Dialogs.Current.ConfirmAsync($"Remove {i.Name}?", "The server disappears from OMNIServers but its folder and world stay exactly where they are. You can add it again any time.", "Remove", true)) return;
         AppServices.Store.Remove(i.Id);
-    }
-
-    void OnToastTapped(object? sender, TappedEventArgs e)
-    {
-        if (sender is Control { DataContext: ToastItem t } && DataContext is MainViewModel vm)
-        {
-            ToastService.Shared.Dismiss(t);
-            if (t.ServerId is { } id) vm.Open(id, ServerSection.Chat);
-        }
     }
 }

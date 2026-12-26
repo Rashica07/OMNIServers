@@ -109,7 +109,7 @@ public static class UpdateFlow
             ToastService.Shared.Show(update ? "Updating OMNI Launcher…" : "Downloading OMNI Launcher…", "This takes a moment", "download", "ok", null, 120);
             var rel = await LauncherInstaller.LatestAsync();
             await LauncherInstaller.InstallAsync(rel);
-            ToastService.Shared.Show(update ? "OMNI Launcher updated" : "OMNI Launcher installed", rel.Tag.Replace("omni-launcher-", ""), "check", "ok", null, 4);
+            ToastService.Shared.Show(update ? "OMNI Launcher updated" : "OMNI Launcher installed", rel.Tag.Replace("omni-launcher-", ""), "check", "ok");
             return true;
         }
         catch (Exception e)

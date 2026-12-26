@@ -17,6 +17,8 @@ public sealed class AppSettings
     public bool NotifyChat { get; set; }
     public string ChatName { get; set; } = "Host";
     public string Theme { get; set; } = "dark";
+    /// <summary>The accent colour's name, or null when none was ever chosen: the theme then decides (see <c>Palette.Resolve</c>, which also turns the old Midnight and Sunset themes into Dark with blue or yellow).</summary>
+    public string? Accent { get; set; }
     public bool ExpertMode { get; set; }
     public int BackupKeep { get; set; } = 10;
     public bool BackupTiered { get; set; }
@@ -33,6 +35,13 @@ public sealed class AppSettings
     /// <summary>"auto" (default), "on" or "off": see <c>LightMode</c>.</summary>
     /// <summary>Look for a newer version when OMNIServers opens.</summary>
     public bool AutoCheckUpdates { get; set; } = true;
+    /// <summary>May the free tunnel open a server to the internet? true = always, false = refused for good, null = ask (see <c>PermissionRules</c>).</summary>
+    public bool? TunnelAllowed { get; set; }
+    public int TunnelRefusals { get; set; }
+    /// <summary>"Download and run a server on this computer?" was answered with yes (see <c>CreatePermission</c>).</summary>
+    public bool CreateAllowed { get; set; }
+    /// <summary>Router ports the owner said yes to (see <c>PortPermission</c>).</summary>
+    public List<int> RouterPortsAllowed { get; set; } = [];
     /// <summary>The sidebar is shrunk to a rail of large icons.</summary>
     public bool SidebarCollapsed { get; set; }
     public string LightMode { get; set; } = "auto";

@@ -49,6 +49,8 @@ public sealed class PerformanceViewModel : ViewModelBase, IDisposable
     public string RamText { get => _ramText; private set => Set(ref _ramText, value); }
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
     public string PeakText { get => _peakText; private set => Set(ref _peakText, value); }
+    /// <summary>The bars under CPU and memory are only seen while there is something to measure.</summary>
+    public double BarOpacity => _server.IsRunning && AppServices.Metrics.Latest(_server.Id) is not null ? 1 : 0;
     public double CpuBar { get => _cpuBar; private set => Set(ref _cpuBar, value); }
     public double RamBar { get => _ramBar; private set => Set(ref _ramBar, value); }
 
@@ -61,7 +63,7 @@ public sealed class PerformanceViewModel : ViewModelBase, IDisposable
 
     public void Refresh()
     {
-        Raise(nameof(IsRunning)); Raise(nameof(EmptyText));
+        Raise(nameof(IsRunning)); Raise(nameof(EmptyText)); Raise(nameof(BarOpacity));
         var all = AppServices.Metrics.For(_server.Id);
         var win = PerformanceChart.Window(all, _span, DateTime.UtcNow);
         var allocMb = Math.Max(1, (double)_server.Record.RamMB);
@@ -69,7 +71,7 @@ public sealed class PerformanceViewModel : ViewModelBase, IDisposable
         Ram = PerformanceChart.Downsample(win.Select(s => s.RamMB / allocMb * 100).ToList(), 240);
         if (AppServices.Metrics.Latest(_server.Id) is { } m && _server.IsRunning)
         {
-            CpuText = $"{m.CpuPct:0.0}%"; CpuBar = m.CpuPct;
+            CpuText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{m.CpuPct:0.0}%");   // "6.0%" as on the Mac, whatever the region CpuBar = m.CpuPct;
             RamText = $"{RamAdvisor.Gb(m.RamMB)} of {RamAdvisor.Gb((int)_server.Record.RamMB)}"; RamBar = Math.Min(100, m.RamMB / allocMb * 100);
             PeakText = win.Count > 0 ? $"Peak in this window: CPU {win.Max(s => s.CpuPct):0}% · memory {RamAdvisor.Gb(win.Max(s => s.RamMB))}" : "";
         }
