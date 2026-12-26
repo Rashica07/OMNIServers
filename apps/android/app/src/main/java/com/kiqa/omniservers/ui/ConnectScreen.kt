@@ -1,7 +1,6 @@
 package com.kiqa.omniservers.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
@@ -28,23 +27,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kiqa.omniservers.data.Pairing
-import com.kiqa.omniservers.design.BrandMark
 import com.kiqa.omniservers.design.ButtonKind
+import com.kiqa.omniservers.design.Corners
 import com.kiqa.omniservers.design.Icon
 import com.kiqa.omniservers.design.Motion
 import com.kiqa.omniservers.design.OmniButton
 import com.kiqa.omniservers.design.OmniColor
 import com.kiqa.omniservers.design.OmniField
 import com.kiqa.omniservers.design.OmniIcon
+import com.kiqa.omniservers.design.OmniMark
 import com.kiqa.omniservers.design.OmniText
 import com.kiqa.omniservers.design.OmniType
 import com.kiqa.omniservers.design.pressable
-import com.kiqa.omniservers.design.staggerIn
 
 /**
  * First run: pair with a desktop. The quick way is to paste the pairing code the desktop app shows;
@@ -65,24 +63,24 @@ fun ConnectScreen(onConnect: (Pairing) -> Unit, onDemo: () -> Unit) {
     } else Pairing.parse(code)
     val codeLooksWrong = !manual && code.isNotBlank() && parsed == null
 
-    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+    BoxWithConstraints(Modifier.statusBarsPadding().navigationBarsPadding().imePadding().page(most = 480.dp)) {
     val room = maxHeight
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height((room * 0.12f).coerceAtLeast(16.dp)))
-        BrandMark(size = 120.dp, modifier = Modifier.staggerIn(0))
-        Spacer(Modifier.height(24.dp))
-        OmniText("Pair with your computer", style = OmniType.hero.copy(fontSize = 30.sp, textAlign = TextAlign.Center), modifier = Modifier.staggerIn(1).fillMaxWidth())
+        Spacer(Modifier.height((room * 0.08f).coerceAtLeast(16.dp)))
+        OmniMark(size = 112.dp)
+        Spacer(Modifier.height(16.dp))
+        OmniText("Pair with your computer", style = OmniType.title.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         OmniText(
             "On your computer open OMNIServers → Settings → Remote API, switch on “Allow other devices”, then paste the pairing code here.",
-            style = OmniType.body.copy(textAlign = TextAlign.Center), color = OmniColor.inkDim, modifier = Modifier.staggerIn(2).fillMaxWidth(),
+            style = OmniType.body.copy(textAlign = TextAlign.Center), color = OmniColor.inkDim, modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(28.dp))
 
-        Column(Modifier.fillMaxWidth().staggerIn(3).animateContentSize(Motion.smooth()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!manual) {
                 OmniField(
                     code,
@@ -92,7 +90,7 @@ fun ConnectScreen(onConnect: (Pairing) -> Unit, onDemo: () -> Unit) {
                             token = it.trim(); if (host.isBlank()) host = defaultHost(); manual = true; code = ""
                         } else code = it
                     },
-                    "Pairing code", mono = true,
+                    "Pairing code", mono = true, error = codeLooksWrong,
                     trailing = {
                         OmniText(
                             "Paste", style = OmniType.label, color = OmniColor.accentSoft,
@@ -104,8 +102,14 @@ fun ConnectScreen(onConnect: (Pairing) -> Unit, onDemo: () -> Unit) {
                         )
                     },
                 )
-                AnimatedVisibility(codeLooksWrong, enter = fadeIn(), exit = fadeOut()) {
-                    OmniText("That doesn't look like a pairing code. It should start with { and contain host, port and token.", style = OmniType.caption, color = OmniColor.bad)
+                AnimatedVisibility(codeLooksWrong, enter = fadeIn(Motion.standard()), exit = fadeOut(Motion.standard())) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(OmniIcon.Alert, OmniColor.badSoft, size = 16.dp)
+                        OmniText(
+                            "That doesn't look like a pairing code. It should start with { and contain host, port and token.",
+                            style = OmniType.description, color = OmniColor.badSoft,
+                        )
+                    }
                 }
             } else {
                 OmniField(host, { host = it }, "Computer address (e.g. 192.168.1.20)", keyboardType = KeyboardType.Uri)
@@ -113,7 +117,7 @@ fun ConnectScreen(onConnect: (Pairing) -> Unit, onDemo: () -> Unit) {
                 OmniField(token, { token = it }, "Token (starts with cp_)", mono = true, imeAction = ImeAction.Done)
             }
             Row(
-                Modifier.align(Alignment.CenterHorizontally).pressable(haptic = false) { manual = !manual }.padding(vertical = 8.dp, horizontal = 8.dp),
+                Modifier.align(Alignment.CenterHorizontally).pressable(corners = Corners.Pill) { manual = !manual }.padding(vertical = 10.dp, horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OmniText(if (manual) "Use a pairing code instead" else "Enter details by hand", style = OmniType.label, color = OmniColor.inkDim)
@@ -123,15 +127,21 @@ fun ConnectScreen(onConnect: (Pairing) -> Unit, onDemo: () -> Unit) {
         }
 
         Spacer(Modifier.height(8.dp))
-        OmniButton("Connect", onClick = { parsed?.let(onConnect) }, enabled = parsed != null, icon = OmniIcon.Link,
-            modifier = Modifier.fillMaxWidth().staggerIn(4))
+        OmniButton("Connect", onClick = { parsed?.let(onConnect) }, enabled = parsed != null, icon = OmniIcon.Link, modifier = Modifier.fillMaxWidth())
+        // Why it can't be pressed yet.
+        if (parsed == null) {
+            OmniText(
+                if (manual) "Fill in the address, port and token to connect." else "Paste a pairing code to connect.",
+                style = OmniType.description.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            )
+        }
         Spacer(Modifier.height(8.dp))
-        OmniButton("Try the demo", onClick = onDemo, kind = ButtonKind.Quiet, modifier = Modifier.fillMaxWidth().staggerIn(5))
+        OmniButton("Try the demo", onClick = onDemo, kind = ButtonKind.Secondary, modifier = Modifier.fillMaxWidth())
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
         OmniText(
             "Use this on your home Wi-Fi. The link to your computer is not encrypted, so avoid public networks.",
-            style = OmniType.caption.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth(),
+            style = OmniType.description.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(20.dp))
     }

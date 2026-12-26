@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** A small set of line icons (Lucide-style, 24px grid, 2px round stroke) so everything shares one voice. */
+/** A small set of Lucide line icons (24 grid, 2 round stroke; licence in licenses/Lucide-LICENSE.txt). */
 object OmniIcon {
     private fun line(name: String, vararg d: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
         d.forEach {
@@ -26,12 +26,10 @@ object OmniIcon {
         }
     }.build()
 
-    private fun solid(name: String, d: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
-        addPath(pathData = PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black))
-    }.build()
-
-    val Play = solid("play", "M8 5.2v13.6a1 1 0 0 0 1.52.85l11-6.8a1 1 0 0 0 0-1.7l-11-6.8A1 1 0 0 0 8 5.2z")
-    val Stop = solid("stop", "M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z")
+    val Play = line("play", "M6 3l14 9-14 9V3z")
+    val Stop = line("stop", "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z")
+    val Alert = line("alert", "M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3z", "M12 9v4", "M12 17h.01")
+    val Info = line("info", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M12 16v-4", "M12 8h.01")
     val Server = line("server",
         "M5 3h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
         "M5 13h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z", "M7 7h.01", "M7 17h.01")
@@ -59,10 +57,10 @@ object OmniIcon {
 }
 
 @Composable
-fun Icon(vector: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) {
+fun Icon(vector: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = 20.dp, description: String? = null) {
     Image(
         imageVector = vector,
-        contentDescription = null,
+        contentDescription = description,
         colorFilter = ColorFilter.tint(tint),
         modifier = modifier.size(size),
     )

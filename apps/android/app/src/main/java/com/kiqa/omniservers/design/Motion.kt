@@ -1,94 +1,117 @@
 package com.kiqa.omniservers.design
 
-import androidx.compose.animation.core.Spring
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
-/**
- * Motion rules, taken from Apple's fluid-interface talks:
- *  - everything that moves is a spring, so it can be grabbed or redirected mid-flight;
- *  - critically damped (no bounce) by default; bounce only after a gesture that carried momentum;
- *  - feedback starts the instant a finger lands, not when it lifts.
- */
+/** Movement (docs/design.md, section 4): 0.35 s on one curve that slows at the end. */
 object Motion {
-    /** Quick, settles without overshoot. Taps, toggles, small shifts. */
-    fun <T> snappy() = spring<T>(dampingRatio = 1f, stiffness = 560f)
+    const val Millis = 350
+    val Curve = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+    const val PressedScale = 0.98f
 
-    /** Calmer, for whole screens and large surfaces. */
-    fun <T> smooth() = spring<T>(dampingRatio = 1f, stiffness = 280f)
+    /** A new page rises this far while it fades in. */
+    const val PageRiseDp = 10
 
-    /** A little overshoot. Only for things that were thrown or that should feel alive (the segmented thumb). */
-    fun <T> lively() = spring<T>(dampingRatio = 0.82f, stiffness = 420f)
+    fun <T> standard(): FiniteAnimationSpec<T> = tween(Millis, easing = Curve)
 
-    const val PressedScale = 0.965f
+    /** Android's "Remove animations" sets the animator duration scale to 0. */
+    fun removed(animatorScale: Float): Boolean = animatorScale == 0f
+
+    fun pressedScale(pressed: Boolean, enabled: Boolean, still: Boolean): Float =
+        if (pressed && enabled && !still) PressedScale else 1f
+}
+
+/** True while the system asks for no animations: nothing moves, turns or shrinks. */
+val LocalStill = compositionLocalOf { false }
+
+/** Follows the system's "Remove animations" switch. Reading it needs no permission. */
+@Composable
+fun rememberStill(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    fun read() = Motion.removed(Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f))
+    var still by remember { mutableStateOf(read()) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { still = read() }
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        still = read()
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return still
 }
 
 /**
- * Tap target with instant press feedback: it shrinks the moment a finger lands and springs back,
- * and tapping fires [onClick] (with a light tick when [haptic] is set). Exposed as a button to TalkBack.
+ * The keyboard focus ring: 2 dp of white, [gap] away, with the corners of the thing itself. With a gap of 0 it lies on
+ * the edge, for things that stand only a few dp apart.
+ */
+fun Modifier.focusRing(show: Boolean, corners: Corners, gap: Dp = 2.dp): Modifier =
+    if (!show) this else drawWithContent {
+        drawContent()
+        val width = 2.dp.toPx()
+        // How far the middle of the line stands outside the thing (negative: inside).
+        val out = if (gap > 0.dp) gap.toPx() + width / 2 else -width / 2
+        val outline = corners.grown(out / density).shape()
+            .createOutline(Size(size.width + 2 * out, size.height + 2 * out), layoutDirection, this)
+        translate(-out, -out) { drawOutline(outline, OmniColor.focus, style = Stroke(width)) }
+    }
+
+/**
+ * Makes something a control: it shrinks to 98% while pressed, shows the focus ring under the keyboard, can be pressed
+ * with Enter, and is announced to TalkBack. [interaction] lets the caller colour itself while pressed.
  */
 fun Modifier.pressable(
     enabled: Boolean = true,
-    pressedScale: Float = Motion.PressedScale,
     haptic: Boolean = false,
     role: Role = Role.Button,
     onClickLabel: String? = null,
+    corners: Corners = Corners.Pill,
+    ringGap: Dp = 2.dp,
+    interaction: MutableInteractionSource? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val haptics = LocalHapticFeedback.current
-    var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium),
-        label = "press",
-    )
+    val still = LocalStill.current
+    val source = interaction ?: remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
+    val scale by animateFloatAsState(Motion.pressedScale(pressed, enabled, still), Motion.standard(), label = "press")
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .pointerInput(enabled) {
-            if (enabled) detectTapGestures(
-                onPress = {
-                    pressed = true
-                    try { tryAwaitRelease() } finally { pressed = false }
-                },
-                onTap = {
-                    if (haptic) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
-            )
+        .focusRing(focused, corners, ringGap)
+        .clickable(interactionSource = source, indication = null, enabled = enabled, onClickLabel = onClickLabel, role = role) {
+            if (haptic) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
         }
-        .semantics(mergeDescendants = true) {
-            this.role = role
-            if (enabled) onClick(label = onClickLabel) { onClick(); true }
-        }
-}
-
-/** Fades and lifts an item in shortly after it first appears; later items wait a little longer. */
-@androidx.compose.runtime.Composable
-fun Modifier.staggerIn(index: Int): Modifier {
-    var shown by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(index.coerceAtMost(8) * 50L)
-        shown = true
-    }
-    val a by animateFloatAsState(if (shown) 1f else 0f, Motion.smooth(), label = "stagger")
-    return graphicsLayer {
-        alpha = a
-        translationY = (1f - a) * 28.dp.toPx()
-    }
 }

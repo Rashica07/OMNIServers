@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The OMNI cube, converted from site/assets/icons/mark.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp" android:viewportWidth="678" android:viewportHeight="678">
+    <!-- Cropped to the margins of the Mac app's mark.png. -->
+    <group android:translateX="-173" android:translateY="-193">
+    <group android:translateX="100" android:translateY="100" android:scaleX="0.8046875" android:scaleY="0.8046875">
+        <path android:fillColor="#E0586B" android:strokeColor="#E0586B" android:strokeWidth="18" android:strokeLineJoin="round" android:pathData="M512.0,150.0 L762.0,295.0 L512.0,440.0 L262.0,295.0 Z" />
+        <path android:fillColor="#C83246" android:strokeColor="#C83246" android:strokeWidth="18" android:strokeLineJoin="round" android:pathData="M262.0,295.0 L512.0,440.0 L512.0,725.0 L262.0,580.0 Z" />
+        <path android:fillColor="#A8283A" android:strokeColor="#A8283A" android:strokeWidth="18" android:strokeLineJoin="round" android:pathData="M512.0,440.0 L762.0,295.0 L762.0,580.0 L512.0,725.0 Z" />
+        <path android:strokeColor="#8F2230" android:strokeWidth="16" android:strokeLineCap="round" android:pathData="M387.0,222.5 L637.0,367.5" />
+        <path android:strokeColor="#8F2230" android:strokeWidth="16" android:strokeLineCap="round" android:pathData="M637.0,222.5 L387.0,367.5" />
+        <path android:strokeColor="#7D1D2B" android:strokeWidth="16" android:strokeLineCap="round" android:pathData="M387.0,367.5 L387.0,652.5" />
+        <path android:strokeColor="#7D1D2B" android:strokeWidth="16" android:strokeLineCap="round" android:pathData="M262.0,437.5 L512.0,582.5" />
+        <path android:strokeColor="#6B1824" android:strokeWidth="16" android:strokeLineCap="round" android:pathData="M637.0,367.5 L637.0,652.5" />
+        <path android:strokeColor="#6B1824" android:strokeWidth="16" android:strokeLineCap="round" android:pathData="M762.0,437.5 L512.0,582.5" />
+        <path android:strokeColor="#8F8677" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M366,795 L406,795" />
+        <path android:strokeColor="#8F8677" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M458,795 L660,795" />
+        <path android:fillColor="#B9AF9F" android:pathData="M432,772 a8,8 0 0 1 8,8 v30 a8,8 0 0 1 -8,8 a8,8 0 0 1 -8,-8 v-30 a8,8 0 0 1 8,-8 z" />
+        <path android:strokeColor="#8F8677" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M366,852 L544,852" />
+        <path android:strokeColor="#8F8677" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M596,852 L660,852" />
+        <path android:fillColor="#B9AF9F" android:pathData="M570,829 a8,8 0 0 1 8,8 v30 a8,8 0 0 1 -8,8 a8,8 0 0 1 -8,-8 v-30 a8,8 0 0 1 8,-8 z" />
+        <path android:strokeColor="#8F8677" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M366,910 L447,910" />
+        <path android:strokeColor="#8F8677" android:strokeWidth="18" android:strokeLineCap="round" android:pathData="M499,910 L660,910" />
+        <path android:fillColor="#B9AF9F" android:pathData="M473,887 a8,8 0 0 1 8,8 v30 a8,8 0 0 1 -8,8 a8,8 0 0 1 -8,-8 v-30 a8,8 0 0 1 8,-8 z" />
+    </group>
+    </group>
+</vector>

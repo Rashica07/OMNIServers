@@ -13,8 +13,8 @@ android {
         applicationId = "com.kiqa.omniservers"
         minSdk = 26
         targetSdk = 35
-        versionCode = 311
-        versionName = "3.1.1"
+        versionCode = 320
+        versionName = "3.2.0"
     }
 
     buildTypes {
@@ -31,6 +31,9 @@ android {
     buildFeatures { compose = true }
     lint { abortOnError = false }
 }
+
+// DesignTokensTest compares the colours with this file, so a change to it must run the tests again.
+tasks.withType<Test>().configureEach { inputs.file(rootProject.file("../../docs/design-tokens.json")) }
 
 dependencies {
     implementation(platform(libs.compose.bom))
