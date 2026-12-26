@@ -538,7 +538,10 @@ public class CreateTests : IDisposable
     public void ChoicesAndWordsAreTheSameAsOnTheMac()
     {
         var core = Path.Combine(Apps(), "mac/craftpanel-Swift/craftpanel-Swift/Core");
-        var swift = File.ReadAllText(Path.Combine(core, "CreateFlow.swift"));
+        var swift = File.ReadAllText(Path.Combine(core, "CreateFlow.swift")).Replace("\\(PumpkinEngine.minecraftVersion)", Core.Adapters.PumpkinEngine.MinecraftVersion);
+        // The engine list is one line per Minecraft version, and the same in both apps.
+        var engines = Regex.Matches(File.ReadAllText(Path.Combine(core, "PumpkinEngine.swift")), @"Release\(tag: ""(.+?)"", worldVersions: (\d+)\.\.\.(\d+), oldestWorld: ""(.+?)""\)");
+        Assert.Equal(engines.Select(m => new Core.Adapters.PumpkinEngine.Release(m.Groups[1].Value, int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), m.Groups[4].Value)), Core.Adapters.PumpkinEngine.Releases);
         string? Get(string line, string name) => Regex.Match(line, $@"\b{name}: ""((?:[^""\\]|\\.)*)""") is { Success: true } m ? m.Groups[1].Value : null;
         bool Has(string line, string name) => line.Contains($", {name}: true");
         var choices = swift.Split('\n').Where(l => l.TrimStart().StartsWith("Choice(id:")).Select(l => new CreateFlow.Choice(Get(l, "id")!, Get(l, "name")!, Get(l, "icon")!, Get(l, "blurb")!, Get(l, "tag"),

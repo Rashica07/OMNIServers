@@ -36,12 +36,17 @@ public sealed record ServerSession(int Pid, long StartedAt, int? RconPort, strin
     }
 }
 
+/// <summary>The world couldn't be written, said in plain words.</summary>
+public sealed class NotSavedException(string message) : Exception(message);
+
 /// <summary>Live state of one server's process: console ring, status, players and chat. Events fire on background threads.</summary>
 public sealed class ServerRuntime
 {
     public const int RingCapacity = 500;
     public const int ChatCapacity = 300;
     public static readonly TimeSpan GracefulStop = TimeSpan.FromSeconds(25);
+    /// <summary>OMNIHost writes the whole world on its way out: a big world on a slow disk needs longer.</summary>
+    public static readonly TimeSpan OmniStop = TimeSpan.FromSeconds(90), OmniSave = TimeSpan.FromSeconds(120);
 
     public Guid ServerId { get; }
     public string DisplayName { get; set; } = "Server";
@@ -56,6 +61,29 @@ public sealed class ServerRuntime
     ServerRecord? _record;
     (int Port, string Password)? _rcon;
     int? _adoptedPid;
+
+    // ---- OMNIHost state ----
+    /// <summary>The running engine's own control channel, when it has one.</summary>
+    OmniHostControl.Endpoint? _control;
+    /// <summary>Backups running right now; saving goes back on when the last one is done.</summary>
+    int _pauseCount;
+    /// <summary>Ended by us because it hung: that is a crash, not a stop.</summary>
+    volatile bool _endedAsHung;
+    CancellationTokenSource? _healthCts;
+    /// <summary>The engine said the world couldn't be written (it carries on, and even exits as if all was well).</summary>
+    volatile string? _saveTrouble;
+    volatile string? _lastError;
+    volatile bool _toldSaveTrouble;
+    /// <summary>A stop was called off because the world couldn't be saved; the next one goes through.</summary>
+    volatile bool _stopWithoutSaving;
+
+    bool Omni => _record?.ServerType.IsOmniHost() == true;
+    /// <summary>Answered before, and now not for two minutes. The scheduler restarts it when the owner allows that.</summary>
+    public bool IsHung { get; private set; }
+    /// <summary>Why this server mustn't start right now (its world is being updated).</summary>
+    public string? Maintenance { get; set; }
+    /// <summary>The longest a stop can take before it is forced, for whoever waits for it.</summary>
+    public TimeSpan StopBudget => Omni ? OmniSave + OmniStop + TimeSpan.FromSeconds(30) : GracefulStop + TimeSpan.FromSeconds(5);
 
     public ServerStatus Status { get; private set; } = ServerStatus.Stopped;
     public int? Pid { get; private set; }
@@ -75,6 +103,8 @@ public sealed class ServerRuntime
     public event Action<LiveEvent, int>? PlayerEvent;
     /// <summary>Raised once when the process ends: (record, crashed).</summary>
     public event Action<ServerRecord, bool>? Exited;
+    /// <summary>Something the owner should see even when the console isn't open: (title, detail).</summary>
+    public event Action<string, string>? Alert;
 
     public ServerRuntime(Guid id) => ServerId = id;
 
@@ -156,13 +186,23 @@ public sealed class ServerRuntime
     public void Start(ServerRecord record, bool forceShareLease = false)
     {
         if (IsRunning) throw new InvalidOperationException("Already running.");
+        if (Maintenance is { } busy) throw new ProvisionException(busy);
         if (!Directory.Exists(record.Path)) throw new ProvisionException($"The server folder is missing: {record.Path}");
 
         // A server folder shared between PCs: take the claim before anything touches the world. Throws LeaseHeldException
         // if another PC is running it (unless the user confirmed it's really off).
         var shared = ShareLease.IsShared(record.Path);
         if (shared) ShareLease.Claim(record.Path, ShareLease.ThisDeviceId, forceShareLease);
+        try { Launch(record, shared); }
+        catch
+        {
+            if (shared) ShareLease.Release(record.Path, ShareLease.ThisDeviceId);   // it never ran, so another PC may have it
+            throw;
+        }
+    }
 
+    void Launch(ServerRecord record, bool shared)
+    {
         if (record.ServerType.UsesJava() && JavaProbe.AutoResolve(record.JavaPath, record.McVersion) is { } resolved)
         {
             record.JavaPath = resolved;
@@ -185,7 +225,6 @@ public sealed class ServerRuntime
         var cfg = new ServerConfig(record.Path, record.LaunchTarget, record.JavaPath, record.RamMB, record.ServerType,
             Network.CrossplayManager.LaunchJvmArgs(record.Path, record.ServerType, record.JvmArgs));   // adds Geyser's NetherNet flag when Geyser is installed
         if (!record.ServerType.IsOmniHost()) MinecraftAdapter.EnsureUserJvmArgs(cfg);
-        if (record.ServerType.IsOmniHost()) OmniHostAdapter.PrepareFolder(record.Path);
         if (record.ServerType.IsGame())
         {
             if (!GameServers.IsPlatformSupported(record.ServerType))
@@ -196,8 +235,10 @@ public sealed class ServerRuntime
         }
         foreach (var b in GameServers.Banner(record.ServerType.IsGame() ? record.ServerType.Label() : "Minecraft")) Push(LogStream.System, b);
         var spec = record.ServerType.IsOmniHost()
-            ? OmniHostAdapter.StartCommand(cfg) ?? throw new ProvisionException(OmniHostAdapter.MissingEngineReason)
+            ? OmniHostAdapter.StartCommand(cfg) ?? throw new ProvisionException(OmniHostAdapter.MissingEngineReason(record.LaunchTarget, record.Path))
             : record.ServerType.IsGame() ? GameServers.StartCommand(cfg) : MinecraftAdapter.StartCommand(cfg);
+        if (record.ServerType.IsOmniHost())
+            foreach (var note in OmniHostAdapter.PrepareFolder(record.Path, OmniHostAdapter.EngineTag(record.LaunchTarget, record.Path))) Push(LogStream.System, "[alert] " + note);
         var psi = new ProcessStartInfo(spec.FileName)
         {
             WorkingDirectory = spec.WorkingDirectory, UseShellExecute = false, CreateNoWindow = true,
@@ -208,12 +249,13 @@ public sealed class ServerRuntime
 
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         ExitCode = null; StopRequested = false; NeedsEula = false; Reattached = false;
+        EndOmniRun();
+        _saveTrouble = null; _lastError = null; _toldSaveTrouble = false;
         ClearOnline();
         SetStatus(ServerStatus.Starting);
         try { p.Start(); }
         catch (Exception e)
         {
-            if (shared) ShareLease.Release(record.Path, ShareLease.ThisDeviceId);
             SetStatus(ServerStatus.Crashed);
             throw new ProvisionException(!record.ServerType.UsesJava()
                 ? $"Couldn't start the server: {e.Message}"
@@ -233,6 +275,7 @@ public sealed class ServerRuntime
         p.BeginErrorReadLine();
         _ = Task.Run(() => Monitor(p, record));
         if (shared) KeepLease(record.Path);
+        if (record.ServerType.IsOmniHost()) { _control = PumpkinConfig.Control(record.Path); WatchHealth(record.Path); }
     }
 
     CancellationTokenSource? _leaseCts;
@@ -272,6 +315,7 @@ public sealed class ServerRuntime
         }
         if (type.IsOmniHost())
         {
+            Watch(text);
             // The engine's own console is long and names the engine; show OMNIHost's short version.
             if (OmniHostLog.Simplify(text) is { } shown) Push(stream, shown);
             return;
@@ -285,8 +329,14 @@ public sealed class ServerRuntime
         var code = p.ExitCode;
         ExitCode = code;
         Pid = null;
-        var crashed = !StopRequested && code != 0;
+        var crashed = _endedAsHung || (!StopRequested && code != 0);
         Push(LogStream.System, $"Process ended (exit code {code}) — {(crashed ? "crash" : "stopped")}");
+        if (record.ServerType.IsOmniHost())
+        {
+            if (crashed && _lastError is { } last && OmniHostLog.Explain(last) is { } why) Push(LogStream.System, "Why: " + why);
+            if (!crashed && _saveTrouble is { } trouble) Push(LogStream.System, "[alert] It stopped without saving everything. " + trouble);
+        }
+        EndOmniRun();
         RconService.Shared.Drop(ServerId);
         ServerSession.Clear(record.Path);
         ReleaseLease(record.Path);
@@ -304,9 +354,14 @@ public sealed class ServerRuntime
         Pid = s.Pid; StartedAt = DateTimeOffset.FromUnixTimeSeconds(s.StartedAt).LocalDateTime;
         ExitCode = null; StopRequested = false; NeedsEula = false; Reattached = true; _adoptedPid = s.Pid;
         _rcon = s.RconPort is { } port && s.RconPassword is { } pw ? (port, pw) : null;
+        EndOmniRun();
+        _saveTrouble = null; _lastError = null; _toldSaveTrouble = false;
+        var omni = record.ServerType.IsOmniHost();
+        if (omni) _control = PumpkinConfig.Control(record.Path);
         SetStatus(ServerStatus.Running);
         if (ShareLease.IsShared(record.Path)) KeepLease(record.Path);
-        Push(LogStream.System, $"Reattached to this server (pid {s.Pid}) after a OMNIServers restart. Following its log file for new output; commands go over RCON.");
+        Push(LogStream.System, $"Reattached to this server (pid {s.Pid}) after an OMNIServers restart. Following its log file for new output{(omni ? "." : "; commands go over RCON.")}");
+        if (omni) WatchHealth(record.Path);
 
         _tailCts?.Cancel();
         var cts = _tailCts = new CancellationTokenSource();
@@ -316,16 +371,24 @@ public sealed class ServerRuntime
             while (!cts.IsCancellationRequested)
             {
                 try { await Task.Delay(1000, cts.Token); } catch { return; }
-                foreach (var l in tail.Poll()) Push(LogStream.Stdout, l);
+                foreach (var l in tail.Poll())
+                {
+                    if (!omni) { Push(LogStream.Stdout, l); continue; }
+                    Watch(l);
+                    if (OmniHostLog.Simplify(l) is { } shown) Push(LogStream.Stdout, shown);
+                }
                 if (!ServerSession.Alive(s.Pid, s.StartedAt))
                 {
-                    Push(LogStream.System, "Reattached server exited.");
+                    // There is no exit code to read here, but OMNIHost's log ends with a clear line when it stopped by itself.
+                    var crashed = omni && (_endedAsHung || (!StopRequested && !OmniHostGuard.EndedCleanly(record.Path)));
+                    Push(LogStream.System, crashed ? "The server ended unexpectedly." : "Reattached server exited.");
                     Pid = null; _adoptedPid = null;
+                    EndOmniRun();
                     ServerSession.Clear(record.Path);
                     ReleaseLease(record.Path);
                     ClearOnline();
-                    SetStatus(StopRequested ? ServerStatus.Stopped : ServerStatus.Stopped);
-                    Exited?.Invoke(record, false);
+                    SetStatus(crashed ? ServerStatus.Crashed : ServerStatus.Stopped);
+                    Exited?.Invoke(record, crashed);
                     return;
                 }
             }
@@ -344,17 +407,17 @@ public sealed class ServerRuntime
         return true;
     }
 
-    /// <summary>Graceful stop: send "stop", and force-kill if it hasn't exited after <see cref="GracefulStop"/>.</summary>
-    public void Stop()
+    /// <summary>Graceful stop: send "stop", and force-kill if it hasn't exited after <see cref="GracefulStop"/>. OMNIHost saves first and
+    /// says so when it can't; the clock starts after that. <paramref name="final"/> (quitting) stops it even then.</summary>
+    public void Stop(bool final = false)
     {
         if (!IsRunning) return;
+        var wasRunning = Status == ServerStatus.Running;
         StopRequested = true;
         SetStatus(ServerStatus.Stopping);
+        if (Omni) { _ = Task.Run(() => StopOmniAsync(wasRunning, final)); return; }
         if (_adoptedPid is not null && _record is { } rec)
         {
-            // OMNIHost has no RCON: ask it to save and stop with an interrupt (Unix); Windows has no clean equivalent, so it is ended.
-            if (rec.ServerType.IsOmniHost()) { if (!TryInterrupt(_adoptedPid.Value)) Kill(); }
-            else
             // A re-attached server only has RCON: send "stop" over it, THEN close our connection so the shutdown isn't held up.
             _ = Task.Run(async () =>
             {
@@ -369,10 +432,15 @@ public sealed class ServerRuntime
             try { SendCommand(GameServers.StopCommand(_record?.ServerType ?? ServerType.Vanilla)); }
             catch { Kill(); return; }
         }
+        ForceAfter(GracefulStop);
+    }
+
+    void ForceAfter(TimeSpan patience)
+    {
         var pid = Pid;
         _ = Task.Run(async () =>
         {
-            var deadline = DateTime.UtcNow + GracefulStop;
+            var deadline = DateTime.UtcNow + patience;
             while (DateTime.UtcNow < deadline)
             {
                 await Task.Delay(500);
@@ -381,6 +449,9 @@ public sealed class ServerRuntime
             if (IsRunning && Pid == pid)
             {
                 Push(LogStream.System, "Didn't stop in time — force-killing.");
+                if (Omni && pid is { } id && TryInterrupt(id))   // one more chance to save by itself
+                    for (var i = 0; i < 20 && IsRunning && Pid == pid; i++) await Task.Delay(500);
+                if (!IsRunning || Pid != pid) return;
                 Kill();
                 // A big Java process can take a few seconds to disappear; only report a problem if it really won't go.
                 for (var i = 0; i < 20 && IsRunning && Pid == pid; i++) await Task.Delay(500);
@@ -431,13 +502,17 @@ public sealed class ServerRuntime
         AddChat(ChatKind.Mine, name, message);
     }
 
-    /// <summary>Flush the world and pause autosave so a backup isn't a torn copy. Returns false if it couldn't (not running / re-adopted).</summary>
+    /// <summary>Flush the world and pause autosave so a backup isn't a torn copy. Returns false if it couldn't (not running / re-adopted).
+    /// OMNIHost answers whether the save worked: throws <see cref="NotSavedException"/> when it didn't, because a backup made then would
+    /// look fine and miss what was built.</summary>
     public async Task<bool> PauseSavesAsync(TimeSpan? timeout = null)
     {
+        if (Omni && IsRunning) return await PauseOmniSavesAsync();
         if (Status != ServerStatus.Running || _adoptedPid is not null) return false;
         long mark;
         lock (_gate) mark = _seq;
         try { SendCommand("save-off"); SendCommand("save-all flush"); } catch { return false; }
+        lock (_gate) _pauseCount++;
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(10));
         while (DateTime.UtcNow < deadline)
         {
@@ -447,5 +522,198 @@ public sealed class ServerRuntime
         return true;
     }
 
-    public void ResumeSaves() { try { if (IsRunning && _adoptedPid is null) SendCommand("save-on"); } catch { } }
+    /// <summary>The last backup to finish turns saving back on.</summary>
+    public void ResumeSaves()
+    {
+        lock (_gate) { if (_pauseCount > 0) _pauseCount--; if (_pauseCount > 0) return; }
+        try { if (IsRunning && _adoptedPid is null) SendCommand("save-on"); } catch { }
+    }
+
+    // ---- OMNIHost: saving, stopping, watching ---------------------------------------------
+
+    /// <summary>Clears what belongs to one run, when it is over.</summary>
+    void EndOmniRun()
+    {
+        _healthCts?.Cancel(); _healthCts = null;
+        _control = null;
+        lock (_gate) _pauseCount = 0;
+        IsHung = false; _endedAsHung = false; _stopWithoutSaving = false;
+    }
+
+    async Task<bool> PauseOmniSavesAsync()
+    {
+        if (Status != ServerStatus.Running) throw new NotSavedException("The server is still starting or stopping, so no backup was made. Try again when it's ready.");
+        if (_adoptedPid is not null && _control is null) return false;   // started by an older OMNIServers: nothing to ask
+        bool first;
+        lock (_gate) first = ++_pauseCount == 1;
+        try
+        {
+            if (_adoptedPid is null && first) SendCommand("save-off");
+            await SaveOmniWorldAsync();
+            return true;
+        }
+        catch (Exception e)
+        {
+            ResumeSaves();
+            throw new NotSavedException("The server couldn't save its world, so no backup was made. " + e.Message);
+        }
+    }
+
+    /// <summary>Returns once the world is on disk; throws with a plain reason when it isn't.</summary>
+    async Task SaveOmniWorldAsync()
+    {
+        _saveTrouble = null;
+        var answered = false;
+        if (_control is { } control)
+            try { await OmniHostControl.SaveAsync(control); answered = true; }
+            catch (OmniHostControl.RefusedException e) { throw new NotSavedException(OmniHostLog.Explain(e.Message) ?? OmniHostLog.Rename(e.Message)); }
+            catch (OmniHostControl.NoAnswerException) when (_adoptedPid is null) { }   // the console is still there to ask
+        if (!answered)
+        {
+            long mark;
+            lock (_gate) mark = _seq;
+            SendCommand("save-all flush");
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+            while (true)
+            {
+                lock (_gate) if (_lines.Any(l => l.Id > mark && l.Text.Contains("Saved the game"))) break;
+                if (!IsRunning || DateTime.UtcNow > deadline) throw new OmniHostControl.NoAnswerException();
+                await Task.Delay(200);
+            }
+        }
+        // Engine 0.2.2 says "saved" a moment early, and says yes even when it failed; its log tells.
+        await WorldQuietAsync();
+        if (_saveTrouble is { } trouble) throw new NotSavedException(trouble);
+    }
+
+    Task WorldQuietAsync() => _record is { } r ? Task.Run(() => OmniHostGuard.WaitUntilQuietAsync(Path.Combine(r.Path, PumpkinConfig.LevelName(r.Path)))) : Task.CompletedTask;
+
+    async Task StopOmniAsync(bool wasRunning, bool final)
+    {
+        Push(LogStream.System, "Saving the world, then stopping…");
+        if (!await SaveBeforeStopAsync(wasRunning, final)) return;
+        if (_adoptedPid is { } adopted)
+        {
+            // Ctrl-C: the engine saves once more and leaves. Windows has nothing like it, so there the save above has to be on disk before it is ended.
+            if (!TryInterrupt(adopted)) { await WorldQuietAsync(); Kill(); }
+        }
+        else
+            try { SendCommand(GameServers.StopCommand(ServerType.OmniHost)); }
+            catch { if (Pid is { } pid && !TryInterrupt(pid)) Kill(); }
+        ForceAfter(OmniStop);
+    }
+
+    /// <summary>Before a stop: is everything written? False when it isn't and the stop was called off, so nobody loses what was just built.
+    /// <paramref name="final"/> (quitting) and a second Stop go ahead anyway.</summary>
+    async Task<bool> SaveBeforeStopAsync(bool wasRunning, bool final)
+    {
+        // Everywhere else the stop itself saves too, so a silent engine is no reason to keep it running.
+        var mustAnswer = _adoptedPid is not null && OperatingSystem.IsWindows();
+        if (!wasRunning || (_control is null && !mustAnswer)) return true;
+        _saveTrouble = null;
+        string? trouble = null;
+        try
+        {
+            if (_control is not { } control) throw new OmniHostControl.NoAnswerException();
+            await OmniHostControl.SaveAsync(control, OmniSave);
+        }
+        catch (OmniHostControl.RefusedException e) { trouble = OmniHostLog.Explain(e.Message) ?? OmniHostLog.Rename(e.Message); }
+        catch (OmniHostControl.NoAnswerException) { if (mustAnswer) trouble = "The server didn't answer."; }
+        await Task.Delay(_adoptedPid is null ? 300 : 1300);   // its last lines may still be on their way (a log file is read once a second)
+        trouble ??= _saveTrouble;
+        if (Status != ServerStatus.Stopping) return false;   // gone, or force-stopped, in the meantime
+        if (trouble is null || final || _stopWithoutSaving) return true;
+        _stopWithoutSaving = true;
+        StopRequested = false;
+        SetStatus(ServerStatus.Running);
+        Push(LogStream.System, $"Not stopped, because the world couldn't be saved. {trouble} Then press Stop again. (Pressing Stop again now stops it anyway, and loses what isn't saved.)");
+        Alert?.Invoke($"{DisplayName} wasn't stopped", "The world couldn't be saved. " + trouble);
+        return false;
+    }
+
+    /// <summary>Watches the engine's own lines for what the console doesn't make clear.</summary>
+    void Watch(string raw)
+    {
+        if (OmniHostLog.IsSaveTrouble(raw))
+        {
+            var why = OmniHostLog.Explain(raw) ?? "The world couldn't be saved.";
+            _saveTrouble = why;
+            if (!_toldSaveTrouble)
+            {
+                _toldSaveTrouble = true;
+                Push(LogStream.System, "[alert] " + why);
+                Alert?.Invoke($"{DisplayName} can't save", why);
+            }
+        }
+        if ((raw.Contains("ERROR") || raw.Contains("panicked at")) && (_lastError is null || OmniHostLog.Explain(raw) is not null)) _lastError = raw;
+    }
+
+    /// <summary>Asks a running OMNIHost server every half minute whether it is still there. It only counts after a first answer, only when the
+    /// game port is silent too, and not across a sleeping computer or a backup. A server that answers but whose world stands still isn't caught by this.</summary>
+    void WatchHealth(string dir)
+    {
+        _healthCts?.Cancel();
+        if (_control is not { } control) return;
+        var cts = _healthCts = new CancellationTokenSource();
+        var port = PumpkinConfig.JavaPortOf(dir);
+        _ = Task.Run(async () =>
+        {
+            bool armed = false, toldSlow = false;
+            var misses = 0;
+            DateTime last = DateTime.UtcNow, lastSave = DateTime.UtcNow;
+            while (true)
+            {
+                try { await Task.Delay(TimeSpan.FromSeconds(30), cts.Token); } catch { return; }
+                if (!IsRunning) return;
+                var slept = DateTime.UtcNow - last > TimeSpan.FromSeconds(90);
+                last = DateTime.UtcNow;
+                if (Status == ServerStatus.Starting && !toldSlow && StartedAt is { } at && DateTime.Now - at > TimeSpan.FromMinutes(5))
+                {
+                    toldSlow = true;
+                    Push(LogStream.System, "Still starting. A large world that is being updated can take a while. Don't force-stop it.");
+                }
+                bool paused;
+                lock (_gate) paused = _pauseCount > 0;
+                if (slept || paused || Status != ServerStatus.Running) { misses = 0; continue; }
+                if (await OmniHostControl.IsAliveAsync(control))
+                {
+                    if (cts.IsCancellationRequested) return;
+                    if (IsHung) { IsHung = false; Push(LogStream.System, "The server is answering again."); }
+                    armed = true; misses = 0;
+                    // A reattached server may have been left with saving off by a backup that never finished.
+                    if (_adoptedPid is not null && DateTime.UtcNow - lastSave > TimeSpan.FromMinutes(5))
+                    {
+                        lastSave = DateTime.UtcNow;
+                        try { await OmniHostControl.SaveAsync(control); } catch { }
+                    }
+                    last = DateTime.UtcNow;
+                    continue;
+                }
+                var answers = port is { } p && await OmniHostControl.AnswersPingAsync(p);
+                last = DateTime.UtcNow;
+                if (!armed) continue;
+                if (answers) { misses = 0; continue; }
+                misses++;
+                if (misses == 4 && Status == ServerStatus.Running && !cts.IsCancellationRequested)
+                {
+                    IsHung = true;
+                    Push(LogStream.System, "[alert] The server hasn't answered for two minutes. It looks frozen.");
+                    Alert?.Invoke($"{DisplayName} looks frozen", "It hasn't answered for two minutes.");
+                }
+            }
+        });
+    }
+
+    /// <summary>Ends a frozen server so the scheduler can bring it back: asks first, forces after 20 seconds.</summary>
+    public void EndHung()
+    {
+        if (!IsHung || (_adoptedPid ?? Pid) is not { } pid) return;
+        IsHung = false; _endedAsHung = true;
+        Push(LogStream.System, "Ending the frozen server…");
+        _ = Task.Run(async () =>
+        {
+            if (TryInterrupt(pid)) for (var i = 0; i < 40 && IsRunning && Pid == pid; i++) await Task.Delay(500);
+            if (IsRunning && Pid == pid) Proc.KillTree(pid);
+        });
+    }
 }

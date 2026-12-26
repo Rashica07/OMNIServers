@@ -11,7 +11,8 @@ public sealed class Scheduler : IDisposable
     readonly Dictionary<Guid, List<DateTime>> _crashes = [];
     readonly Dictionary<Guid, DateOnly> _restartedOn = [];
     readonly HashSet<Guid> _warned = [];
-    readonly HashSet<Guid> _startRan = [];
+    /// <summary>The run (by when it started) whose start commands were sent.</summary>
+    readonly Dictionary<Guid, DateTime> _startRan = [];
     readonly Dictionary<Guid, DateTime> _lastSnapshot = [];
     readonly HashSet<Guid> _snapshotting = [];
     readonly Timer _timer;
@@ -77,6 +78,8 @@ public sealed class Scheduler : IDisposable
         {
             TickSnapshot(s, now);
             TickOnStart(s);
+            // a frozen OMNIHost server: end it, and the crash restart brings it back
+            if (s.Schedule.RestartOnCrash && _pm.Runtime(s.Id) is { IsHung: true } hung) { hung.EndHung(); continue; }
             if (s.Schedule.DailyRestart is not { Length: > 0 } hhmm || !TimeOnly.TryParse(hhmm, out var at)) continue;
             var rt = _pm.Runtime(s.Id);
             if (!rt.IsRunning || rt.Status != Adapters.ServerStatus.Running) continue;
@@ -98,9 +101,12 @@ public sealed class Scheduler : IDisposable
     void TickOnStart(ServerRecord s)
     {
         var rt = _pm.Runtime(s.Id);
-        var up = rt.IsRunning && rt.Status == Adapters.ServerStatus.Running;
-        if (!up) { _startRan.Remove(s.Id); return; }
-        if (s.Schedule.OnStartCommands.Count == 0 || !_startRan.Add(s.Id)) return;
+        if (!rt.IsRunning) { _startRan.Remove(s.Id); return; }
+        // (a stop that was called off goes back to running: that isn't a start)
+        if (rt.Status != Adapters.ServerStatus.Running || s.Schedule.OnStartCommands.Count == 0) return;
+        var run = rt.StartedAt ?? default;
+        if (_startRan.TryGetValue(s.Id, out var ran) && ran == run) return;
+        _startRan[s.Id] = run;
         foreach (var c in s.Schedule.OnStartCommands.Where(c => !string.IsNullOrWhiteSpace(c)))
         {
             try { rt.SendCommand(c.Trim()); rt.Push(LogStream.System, "[OMNIServers] Ran start command: " + c.Trim()); } catch { }
@@ -137,8 +143,10 @@ public sealed class Scheduler : IDisposable
         Notice?.Invoke($"Restarting {rec.Name}", "Scheduled daily restart.");
         rt.StopRequestedForRestart = true;
         rt.Stop();
-        for (var i = 0; i < 180 && rt.IsRunning; i++) await Task.Delay(500);
+        var end = DateTime.UtcNow + rt.StopBudget + TimeSpan.FromSeconds(15);
+        while (rt.IsRunning && rt.StopRequested && DateTime.UtcNow < end) await Task.Delay(500);
         rt.StopRequestedForRestart = false;
+        if (rt.IsRunning && !rt.StopRequested) return;   // called off, because the world couldn't be saved: the console says why
         try { rt.Start(rec); } catch (Exception e) { rt.Push(LogStream.System, "[OMNIServers] Couldn't restart: " + e.Message); }
     }
 

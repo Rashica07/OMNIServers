@@ -34,6 +34,7 @@ public static class BackupManager
         return l == BackupDirName || l.StartsWith(BackupDirName + "/") || l == SnapshotDirName || l.StartsWith(SnapshotDirName + "/")
             || l.StartsWith(PreRestorePrefix) || l == "logs" || l.StartsWith("logs/") || l == "crash-reports" || l.StartsWith("crash-reports/")
             || l.StartsWith(".craftpanel-trash/") || l.StartsWith(".craftpanel-staging-") || l == ".craftpanel-session.json"
+            || l.StartsWith(Adapters.OmniHostUpdate.Staging + "/") || l.StartsWith(Adapters.OmniHostUpdate.AsidePrefix) || l.StartsWith(Adapters.OmniHostGuard.DamagedDir + "/")
             || l.EndsWith(".lock") || l.EndsWith("/.ds_store") || l == ".ds_store" || l == "thumbs.db";
     }
 

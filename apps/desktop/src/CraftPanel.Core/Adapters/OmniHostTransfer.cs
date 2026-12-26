@@ -271,6 +271,12 @@ public static partial class OmniHostTransfer
         var world = Path.Combine(sourceDir, s.LevelName);
         if (!File.Exists(Path.Combine(world, "level.dat")))
             throw new TransferException("No world found in this server yet (no level.dat). Start the Java server once so it creates one, then try again.");
+        if (OmniHostGuard.WorldVersion(world) is { } v)
+        {
+            var r = PumpkinEngine.Current;
+            if (v < r.OldestWorldVersion) throw new TransferException($"This world was last saved before Minecraft {r.OldestWorld}, which is the oldest OMNIHost can take over. Change the Java server to {r.OldestWorld} or newer, start it once, then try again.");
+            if (v > r.NewestWorldVersion) throw new TransferException($"This world was saved by a newer Minecraft than OMNIHost supports ({r.Minecraft}). It can move once OMNIHost catches up.");
+        }
         int Jars(string folder) => Directory.Exists(Path.Combine(sourceDir, folder)) ? Directory.EnumerateFiles(Path.Combine(sourceDir, folder), "*.jar").Count() : 0;
         var lists = ListFiles.Where(f => ReadArray(Path.Combine(sourceDir, f)) is { Count: > 0 }).ToList();
         return new Plan(name, sourceDir, s.LevelName, SizeOf(world), s, Jars("mods"), Jars("plugins"),

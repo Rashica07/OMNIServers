@@ -28,7 +28,7 @@ public static class ServerMaker
             "modpack" => await Modpacks.CreateAsync(o.PackId ?? throw new ProvisionException("Pick a modpack first."), o.Dir, o.Name, o.RamMB, o.Java, o.TakenPorts, o.EulaAccepted, progress, ct),
             _ => await OwnAsync(o, progress, ct),
         };
-        return new ServerRecord { Name = o.Name, Path = o.Dir, ServerType = made.ServerType, LaunchTarget = made.LaunchTarget, McVersion = made.McVersion, JavaPath = made.JavaPath, RamMB = o.RamMB };
+        return new ServerRecord { Name = o.Name, Path = o.Dir, ServerType = made.ServerType, LaunchTarget = made.LaunchTarget, McVersion = made.McVersion, JavaPath = made.JavaPath, RamMB = o.RamMB, Schedule = ScheduleConfig.For(made.ServerType) };
     }
 
     static async Task<Created> OwnAsync(CreateOrder o, IProgress<ProvisionProgress>? progress, CancellationToken ct)

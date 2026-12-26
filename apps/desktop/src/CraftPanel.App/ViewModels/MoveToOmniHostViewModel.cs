@@ -108,7 +108,7 @@ public sealed class MoveToOmniHostViewModel : ViewModelBase
             Progress = "Preparing the OMNIHost engine…";
             var engine = await EnsureEngine(new Progress<ProvisionProgress>(p => { if (Busy) Progress = p.Message; }));
             await Perform(plan, dest, new Progress<string>(m => { if (Busy) Progress = m; }));
-            var rec = new ServerRecord { Name = name, Path = dest, ServerType = ServerType.OmniHost, LaunchTarget = engine, McVersion = PumpkinEngine.MinecraftVersion, JavaPath = "", RamMB = _server.RamMB };
+            var rec = new ServerRecord { Name = name, Path = dest, ServerType = ServerType.OmniHost, LaunchTarget = engine, McVersion = PumpkinEngine.MinecraftVersion, JavaPath = "", RamMB = _server.RamMB, Schedule = ScheduleConfig.For(ServerType.OmniHost) };
             AppServices.Store.Add(rec);
             CreatedId = rec.Id;
             ToastService.Shared.Show("Moved to OMNIHost", $"{rec.Name} is in your server list. Your Java server is unchanged.", "check-circle", "ok", null, 8);

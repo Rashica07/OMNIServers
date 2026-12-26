@@ -25,8 +25,9 @@ public static class ServerDetector
         }
         if (Adapters.OmniHostAdapter.IsServerFolder(path))
         {
-            var engine = Adapters.PumpkinEngine.InstalledBinary() ?? "pumpkin";   // OMNIHost needs no Java
-            return new(path, true, ServerType.OmniHost, engine, Adapters.PumpkinEngine.MinecraftVersion, [Adapters.PumpkinConfig.FileName], null, []);
+            // OMNIHost needs no Java. It gets the engine its world belongs to, which isn't always the newest one.
+            var release = Adapters.OmniHostGuard.EngineForFolder(path);
+            return new(path, true, ServerType.OmniHost, Adapters.PumpkinEngine.BinaryPath(release.Tag), release.Minecraft, [Adapters.PumpkinConfig.FileName], null, []);
         }
 
         if (BedrockAdapter.Inspect(path) is { } bedrock)

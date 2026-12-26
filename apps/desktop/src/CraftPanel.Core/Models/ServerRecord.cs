@@ -26,6 +26,8 @@ public sealed class ServerRecord
 public sealed class ScheduleConfig
 {
     public bool RestartOnCrash { get; set; }
+    /// <summary>What a new server starts with: OMNIHost comes back by itself after a crash unless its owner turns that off.</summary>
+    public static ScheduleConfig For(ServerType t) => new() { RestartOnCrash = t.IsOmniHost() };
     public int MaxCrashRestarts { get; set; } = 3;
     /// <summary>Local time "HH:mm" for a daily restart, or null.</summary>
     public string? DailyRestart { get; set; }

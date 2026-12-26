@@ -26,6 +26,7 @@ public static class AppServices
         Scheduler.Notice += (t, d) => ToastService.Shared.Show(t, d, "info", "warn");
         Metrics = new MetricsSampler(Processes);
         Processes.Exited += (rt, _, _) => TunnelPermission.Shared.ServerStopped(rt.ServerId);
+        Processes.Alert += (t, d) => ToastService.Shared.Error($"{t}. {d}");
         Ready = true;
     }
 
@@ -34,6 +35,7 @@ public static class AppServices
     {
         Store = store; Settings = settings; Processes = processes;
         Processes.Exited += (rt, _, _) => TunnelPermission.Shared.ServerStopped(rt.ServerId);
+        Processes.Alert += (t, d) => ToastService.Shared.Error($"{t}. {d}");
         Lock = new AppLock(Path.Combine(AppPaths.DataDir, "lock.json"));
         Scheduler = new Scheduler(store, processes, settings, startTimer: false); Metrics = new MetricsSampler(processes, startTimer: false); Ready = true;
     }

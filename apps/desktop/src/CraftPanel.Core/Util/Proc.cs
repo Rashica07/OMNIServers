@@ -70,7 +70,10 @@ public static class Proc
     /// <summary>Hard-kills a process tree (Windows has no SIGTERM for console apps).</summary>
     public static void KillTree(int pid)
     {
-        try { Process.GetProcessById(pid).Kill(entireProcessTree: true); } catch { }
+        // Ending the whole tree never returns for a program that is suspended (macOS), so it gets three seconds, then just the program itself is ended.
+        var tree = Task.Run(() => { try { Process.GetProcessById(pid).Kill(entireProcessTree: true); return true; } catch { return false; } });
+        if (tree.Wait(TimeSpan.FromSeconds(3)) && tree.Result) return;
+        try { Process.GetProcessById(pid).Kill(); } catch { }
     }
 
     public static bool IsAlive(int pid)

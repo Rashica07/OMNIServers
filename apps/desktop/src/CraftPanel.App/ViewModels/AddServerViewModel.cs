@@ -90,7 +90,7 @@ public sealed class AddServerViewModel : ViewModelBase
         {
             Name = Name.Trim().Length > 0 ? Name.Trim() : FolderName, Path = _folder, ServerType = type,
             LaunchTarget = _result.LaunchTarget!, McVersion = _result.McVersion, JavaPath = type.UsesJava() ? JavaPath.Trim() : "",
-            RamMB = (uint)Ram,
+            RamMB = (uint)Ram, Schedule = ScheduleConfig.For(type),
         };
         Error = "";
         try

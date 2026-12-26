@@ -17,8 +17,19 @@
           </StackPanel>
         </c:Card>
 
-        <c:Card Title="OMNIHost" Icon="zap" IsVisible="{Binding HasOmniConfig}" Description="Saved to pumpkin.toml and used the next time the server starts.">
+        <c:Card Title="OMNIHost" Icon="zap" IsVisible="{Binding IsOmniHost}" Description="Settings for this server. Saved to pumpkin.toml and used the next time it starts.">
           <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding EngineTitle}" FontWeight="Medium" />
+                <TextBlock Text="{Binding EngineLine}" Classes="faint small" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="primary sm" Content="Download engine" VerticalAlignment="Center" IsVisible="{Binding EngineMissing}" Command="{Binding DownloadEngineCommand}" />
+              <Button Grid.Column="1" Classes="primary sm" Content="Update world" VerticalAlignment="Center" IsVisible="{Binding EngineUpdates}" Command="{Binding UpdateWorldCommand}" />
+            </Grid>
+            <c:Banner Classes="warn" IsVisible="{Binding HasEngineError}" Message="{Binding EngineError}" />
+            <TextBlock Text="No settings file yet. Start the server once to create it." Classes="faint small" IsVisible="{Binding NoOmniConfig}" />
+            <StackPanel Spacing="14" IsVisible="{Binding HasOmniConfig}">
             <c:SettingRow Title="Online mode (Mojang sign-in)"><c:Switch IsChecked="{Binding OmniOnlineMode, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" /></c:SettingRow>
             <c:Banner Classes="warn" IsVisible="{Binding OmniOffline}" Message="Offline mode: anyone can join with any name, including an operator's name. Use it only with people you trust." />
             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
@@ -27,6 +38,7 @@
               <c:Field Grid.Column="2" Label="Max players"><NumericUpDown Value="{Binding MaxPlayers, Mode=TwoWay}" Minimum="1" Maximum="1000" FormatString="0" IsEnabled="{Binding CanEdit}" /></c:Field>
             </Grid>
             <c:Field Label="Message of the day" Hint="Shown in your friends' server list."><TextBox Text="{Binding Motd, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" /></c:Field>
+            </StackPanel>
           </StackPanel>
         </c:Card>
 

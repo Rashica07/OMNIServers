@@ -5,16 +5,52 @@ namespace CraftPanel.Core.Adapters;
 
 /// <summary>
 /// The engine behind OMNIHost: PumpkinMC, a native Rust Minecraft server (GPLv3). OMNIServers does not bundle it:
-/// it downloads one pinned release from Pumpkin's GitHub releases, checks the SHA-256 in that release's
+/// it downloads a release from the list below from Pumpkin's GitHub releases, checks the SHA-256 in that release's
 /// <c>checksums.sha256</c>, and keeps it under <c>engines/pumpkin/&lt;tag&gt;/</c> in the local data folder. A server records the
-/// absolute path of the binary it was made with, so a later engine update never changes an existing server by surprise.
+/// absolute path of the binary it was made with, so a later engine update never changes an existing server by surprise: moving to a newer one is
+/// <see cref="OmniHostUpdate"/>, which backs the world up first.
 /// </summary>
 public static class PumpkinEngine
 {
-    /// <summary>The release that was run and checked by hand (2026-11-19). Newer tags are opt-in.</summary>
-    public const string PinnedTag = "0.2.2+26.3-26.60";
-    /// <summary>The Java Minecraft version this release speaks.</summary>
-    public const string MinecraftVersion = "26.3";
+    /// <summary>One engine release OMNIServers knows how to run.</summary>
+    /// <param name="Tag">The release's tag on GitHub, <c>&lt;engine&gt;+&lt;Minecraft&gt;-&lt;Bedrock&gt;</c>.</param>
+    /// <param name="OldestWorldVersion">The oldest world save version it can open.</param>
+    /// <param name="NewestWorldVersion">The newest it can open, which is also what it writes.</param>
+    /// <param name="OldestWorld">The Minecraft version of the oldest world it can take over, for messages.</param>
+    public sealed record Release(string Tag, int OldestWorldVersion, int NewestWorldVersion, string OldestWorld)
+    {
+        public string Minecraft => MinecraftOf(Tag);
+        public bool Opens(int worldVersion) => worldVersion >= OldestWorldVersion && worldVersion <= NewestWorldVersion;
+    }
+
+    /// <summary>Newest first. <b>A new Minecraft version is one new line at the top</b> (and the same line in
+    /// <c>PumpkinEngine.swift</c>): new servers use the first line, existing ones offer to update to it.
+    /// Never delete an old line: worlds made with that engine need it to move forward.</summary>
+    public static readonly Release[] Releases =
+    [
+        new("0.3.1+26.4.1-26.70", 4671, 5141, "1.21.11"),
+        new("0.2.2+26.3-26.60", 4435, 5023, "1.21.6"),
+    ];
+    public static Release Current => Releases[0];
+    public static string PinnedTag => Current.Tag;
+    /// <summary>The Java Minecraft version new servers speak.</summary>
+    public static string MinecraftVersion => Current.Minecraft;
+
+    public static Release? ReleaseOf(string tag) => Releases.FirstOrDefault(r => r.Tag == tag);
+
+    /// <summary><c>0.3.1+26.4.1-26.70</c> to <c>26.4.1</c>.</summary>
+    public static string MinecraftOf(string tag) => tag.IndexOf('+') is var plus and >= 0 ? tag[(plus + 1)..].Split('-')[0] : tag;
+
+    /// <summary>The tag inside <c>.../engines/pumpkin/&lt;tag&gt;/pumpkin</c>, null for any other program.</summary>
+    public static string? TagOfBinary(string path)
+    {
+        var parts = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 4 && parts[^4] == "engines" && parts[^3] == "pumpkin" ? parts[^2] : null;
+    }
+
+    /// <summary>The engine that saved a world with this version: the oldest one that reaches it. Null when it is newer than all of them.</summary>
+    public static Release? ReleaseForWorldVersion(int v) => Releases.LastOrDefault(r => r.NewestWorldVersion >= v);
+
     public const string ReleasesBase = "https://github.com/Pumpkin-MC/Pumpkin/releases/download";
 
     // ---- which file ------------------------------------------------------------------
@@ -59,22 +95,10 @@ public static class PumpkinEngine
 
     public static string BinaryPath(string tag, string? root = null) => Path.Combine(root ?? Root, tag, BinaryName);
 
-    static bool Runnable(string path) => File.Exists(path);
-
-    /// <summary>The pinned engine when installed, else the newest installed one, else null.</summary>
-    public static string? InstalledBinary(string? root = null)
-    {
-        root ??= Root;
-        var pinned = BinaryPath(PinnedTag, root);
-        if (Runnable(pinned)) return pinned;
-        if (!Directory.Exists(root)) return null;
-        foreach (var tag in Directory.EnumerateDirectories(root).Select(Path.GetFileName).OrderByDescending(t => t, StringComparer.Ordinal))
-        {
-            var b = BinaryPath(tag!, root);
-            if (Runnable(b)) return b;
-        }
-        return null;
-    }
+    /// <summary>This release's program (the newest release when none is given) when it is installed, else null. Never another release:
+    /// opening a world with a different engine changes the world for good.</summary>
+    public static string? InstalledBinary(string? tag = null, string? root = null) =>
+        BinaryPath(tag ?? PinnedTag, root) is var b && File.Exists(b) ? b : null;
 
     // ---- install ---------------------------------------------------------------------
 
@@ -86,16 +110,25 @@ public static class PumpkinEngine
             throw new ProvisionException("The OMNIHost engine download didn't match the checksum published with it, so OMNIServers deleted it rather than run it. Try again.");
         var dest = BinaryPath(tag, root);
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-        File.Copy(downloaded, dest, overwrite: true);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(dest, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        // Finished next to its final place, then renamed over it: a crash or a full disk half way
+        // never leaves a broken engine where a working one was.
+        var part = Path.Combine(Path.GetDirectoryName(dest)!, ".pumpkin-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            File.Copy(downloaded, part);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(part, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            File.Move(part, dest, overwrite: true);
+        }
+        finally { try { File.Delete(part); } catch { } }
         return dest;
     }
 
-    /// <summary>Downloads and verifies the pinned engine unless it is already installed.</summary>
-    public static async Task<string> EnsureInstalledAsync(IProgress<ProvisionProgress>? progress = null, CancellationToken ct = default)
+    /// <summary>Downloads and verifies this release (the newest when none is given) unless it is already installed.</summary>
+    public static async Task<string> EnsureInstalledAsync(IProgress<ProvisionProgress>? progress = null, CancellationToken ct = default, string? tag = null, string? root = null)
     {
-        if (InstalledBinary() is { } have)
+        tag ??= PinnedTag;
+        if (InstalledBinary(tag, root) is { } have)
         {
             progress?.Report(new("done", "OMNIHost engine is ready.", 100));
             return have;
@@ -103,15 +136,15 @@ public static class PumpkinEngine
         var asset = CurrentAsset ?? throw new ProvisionException($"OMNIHost has no engine for this computer yet (Pumpkin ships no {CurrentOs} {CurrentArch} build).");
         progress?.Report(new("fetch", "Finding the OMNIHost engine…", null));
         Dictionary<string, string> sums;
-        try { sums = ParseChecksums(await Http.Client.GetStringAsync(DownloadUrl(PinnedTag, "checksums.sha256"), ct)); }
+        try { sums = ParseChecksums(await Http.Client.GetStringAsync(DownloadUrl(tag, "checksums.sha256"), ct)); }
         catch (Exception e) when (e is not OperationCanceledException) { throw new ProvisionException("Couldn't read the engine's checksum list from GitHub: " + e.Message, e); }
         if (!sums.TryGetValue(asset, out var expected)) throw new ProvisionException("Couldn't read the engine's checksum list from GitHub.");
         var tmp = Path.Combine(Path.GetTempPath(), "cp-" + asset + "-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            await Http.DownloadAsync(DownloadUrl(PinnedTag, asset), tmp, "the OMNIHost engine (about 100 MB, once)", progress, ct);
+            await Http.DownloadAsync(DownloadUrl(tag, asset), tmp, "the OMNIHost engine (about 200 MB, once)", progress, ct);
             progress?.Report(new("verify", "Verifying checksum…", null));
-            var placed = await Task.Run(() => Place(tmp, expected, PinnedTag), ct);
+            var placed = await Task.Run(() => Place(tmp, expected, tag, root), ct);
             progress?.Report(new("done", "OMNIHost engine installed.", 100));
             return placed;
         }
@@ -226,7 +259,57 @@ public static class PumpkinConfig
     }
 
     public static int? JavaPortOf(string serverDir) =>
-        File.Exists(Path.Combine(serverDir, FileName)) ? JavaPort(File.ReadAllText(Path.Combine(serverDir, FileName))) : null;
+        TryText(serverDir) is { Length: > 0 } t ? JavaPort(t) : null;
+
+    // ---- reading the file ------------------------------------------------------------
+
+    /// <summary>The settings file's text, "" when there is none yet. Throws when it exists but can't be read, so nobody writes a
+    /// fresh file over settings that are still there.</summary>
+    public static string Text(string serverDir)
+    {
+        var path = Path.Combine(serverDir, FileName);
+        if (!File.Exists(path)) return "";
+        try { return File.ReadAllText(path, new UTF8Encoding(false, throwOnInvalidBytes: true)); }
+        catch (Exception e) { throw new ProvisionException($"This server's settings file ({FileName}) can't be read, so OMNIServers left it alone. Restore a backup, or check the file.", e); }
+    }
+
+    static string? TryText(string serverDir) { try { return Text(serverDir); } catch (ProvisionException) { return null; } }
+
+    /// <summary>The world's folder name.</summary>
+    public static string LevelName(string serverDir)
+    {
+        var n = RawValue(TryText(serverDir) ?? "", "", "default_level_name") is { } raw ? Unquote(raw) : "world";
+        return n.Length == 0 || n.IndexOfAny(['/', '\\']) >= 0 || n is "." or ".." ? "world" : n;
+    }
+
+    public const string ControlSection = "networking.management";
+
+    /// <summary>Where the running engine listens for OMNIServers (this computer only), and the key it asks for.</summary>
+    public static OmniHostControl.Endpoint? Control(string serverDir)
+    {
+        if (TryText(serverDir) is not { } t || RawValue(t, ControlSection, "enabled") != "true") return null;
+        if (RawValue(t, ControlSection, "address") is not { } address || RawValue(t, ControlSection, "secret") is not { } raw) return null;
+        var secret = Unquote(raw);
+        return int.TryParse(Unquote(address).Split(':')[^1], out var port) && port is > 0 and <= 65535 && secret.Length == 40 ? new(port, secret) : null;
+    }
+
+    /// <summary>Everything OMNIServers needs in the file before a start: the icon, a save every minute (the engine's own default is
+    /// five), and the control channel on a free port of this computer only.</summary>
+    public static void Prepare(string serverDir, int? controlPort)
+    {
+        var before = Text(serverDir);
+        var t = before;
+        if (RawValue(t, "", "favicon_path") is null) t = Setting(t, "", "favicon_path", Quoted(IconFile));
+        if (RawValue(t, "world", "autosave_ticks") is null or "6000") t = Setting(t, "world", "autosave_ticks", "1200");
+        if (controlPort is { } port)
+        {
+            var old = RawValue(t, ControlSection, "secret") is { } raw ? Unquote(raw) : "";
+            t = Setting(t, ControlSection, "enabled", "true");
+            t = Setting(t, ControlSection, "address", Quoted($"127.0.0.1:{port}"));
+            if (old.Length != 40 || !old.All(char.IsAsciiLetterOrDigit)) t = Setting(t, ControlSection, "secret", Quoted(OmniHostControl.NewSecret()));
+        }
+        if (t != before) AppPaths.WriteAtomic(Path.Combine(serverDir, FileName), t);
+    }
 
     // ---- editing an existing file ----------------------------------------------------
 
@@ -313,7 +396,7 @@ public static class PumpkinConfig
     }
 
     public static Editable? Read(string serverDir) =>
-        File.Exists(Path.Combine(serverDir, FileName)) ? ReadToml(File.ReadAllText(Path.Combine(serverDir, FileName))) : null;
+        File.Exists(Path.Combine(serverDir, FileName)) && TryText(serverDir) is { } t ? ReadToml(t) : null;
 
     public static Editable ReadToml(string t) => new(
         (RawValue(t, JavaSection, "online_mode") ?? "true") != "false",
@@ -326,23 +409,13 @@ public static class PumpkinConfig
     public static void Apply(Editable e, string serverDir)
     {
         var path = Path.Combine(serverDir, FileName);
-        var t = File.Exists(path) ? File.ReadAllText(path) : "";
+        var t = Text(serverDir);
         t = Setting(t, JavaSection, "online_mode", B(e.OnlineMode));
         t = Setting(t, JavaSection, "encryption", B(e.OnlineMode));
         t = Setting(t, JavaSection, "motd", Quoted(e.Motd.Length == 0 ? "A Minecraft Server" : e.Motd));
         t = Setting(t, JavaSection, "max_players", Math.Clamp(e.MaxPlayers, 1, 1000).ToString());
         t = Setting(t, "", "default_gamemode", Quoted(TitleCase(e.Gamemode)));
         t = Setting(t, "", "default_difficulty", Quoted(TitleCase(e.Difficulty)));
-        File.WriteAllText(path, t);
-    }
-
-    /// <summary>Servers made before the OMNIHost icon existed: point the favicon at <c>server-icon.png</c>.</summary>
-    public static void EnsureFavicon(string serverDir)
-    {
-        var path = Path.Combine(serverDir, FileName);
-        if (!File.Exists(path)) return;
-        var t = File.ReadAllText(path);
-        if (RawValue(t, "", "favicon_path") is not null) return;
-        File.WriteAllText(path, Setting(t, "", "favicon_path", Quoted(IconFile)));
+        AppPaths.WriteAtomic(path, t);
     }
 }

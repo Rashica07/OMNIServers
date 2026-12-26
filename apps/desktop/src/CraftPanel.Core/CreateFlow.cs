@@ -16,7 +16,7 @@ public static class CreateFlow
 
     public static readonly Choice[] Minecraft =
     [
-        new("omnihost", "OMNIHost", "zap", "A fast server on the PumpkinMC engine, for Minecraft 26.3. It needs no Java and little memory. Good for lobbies and creative: mobs and more aren't finished, and mods don't run on it.", Tag: "Experimental"),
+        new("omnihost", "OMNIHost", "zap", $"A fast server on the PumpkinMC engine, for Minecraft {Adapters.PumpkinEngine.MinecraftVersion}. It needs no Java and little memory. Good for lobbies and creative: mobs and more aren't finished, and mods don't run on it.", Tag: "Experimental"),
         new("paper", "Paper", "plug", "Fast, and it runs plugins. The best pick for most groups of friends.", Tag: "Recommended", Speed: 5, Plugins: true),
         new("vanilla", "Vanilla", "cube", "Minecraft exactly as Mojang makes it.", Speed: 3),
         new("fabric", "Fabric", "layers", "Light, and quick to support a new Minecraft version.", Speed: 4, Mods: true),

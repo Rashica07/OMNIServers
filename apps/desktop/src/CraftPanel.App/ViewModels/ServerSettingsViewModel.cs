@@ -41,10 +41,13 @@ public sealed class ServerSettingsViewModel : ViewModelBase
         SaveRawCommand = new RelayCommand(SaveRaw);
         RemoveCommand = new AsyncCommand(RemoveAsync);
         DeleteFilesCommand = new AsyncCommand(DeleteFilesAsync);
-        server.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ServerItemViewModel.IsRunning)) { Raise(nameof(Locked)); Raise(nameof(LockedNote)); Raise(nameof(CanEdit)); } };
+        server.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ServerItemViewModel.IsRunning)) { Raise(nameof(Locked)); Raise(nameof(LockedNote)); Raise(nameof(CanEdit)); RaiseEngine(); _ = LookAtEngineAsync(); } };
         MoveToOmniHostCommand = new AsyncCommand(() => ServerActions.MoveToOmniHostAsync(R), () => !Locked);
+        DownloadEngineCommand = new AsyncCommand(DownloadEngineAsync, () => _engineWork is null);
+        UpdateWorldCommand = new AsyncCommand(UpdateWorldAsync, () => _engineWork is null && !Locked);
         RefreshRcon();
         _ = RefreshJavaAsync();
+        _ = LookAtEngineAsync();
     }
 
     public bool Locked => _server.IsRunning;
@@ -58,6 +61,84 @@ public sealed class ServerSettingsViewModel : ViewModelBase
     public bool OmniOnlineMode { get => _omniOnline; set { Edit(ref _omniOnline, value, nameof(OmniOnlineMode)); Raise(nameof(OmniOffline)); } }
     public bool OmniOffline => !_omniOnline;
     public bool HasOmniConfig => IsOmniHost && File.Exists(Path.Combine(R.Path, PumpkinConfig.FileName));
+    public bool NoOmniConfig => IsOmniHost && !HasOmniConfig;
+
+    // ---- the OMNIHost engine: which one, fetching it, moving the world to a newer one ------
+
+    sealed record EngineState(string? Minecraft = null, bool Missing = false, string? Update = null);
+    EngineState _engine = new();
+    string? _engineWork, _engineError;
+    public AsyncCommand DownloadEngineCommand { get; }
+    public AsyncCommand UpdateWorldCommand { get; }
+    public string EngineTitle => _engine.Minecraft is { } v ? "Minecraft " + v : "Its own engine program";
+    public bool EngineMissing => _engine.Missing;
+    public bool EngineUpdates => !_engine.Missing && _engine.Update is not null;
+    public string? EngineError => _engineError;
+    public bool HasEngineError => _engineError is not null;
+    public string EngineLine => _engineWork
+        ?? (_engine.Missing ? "The engine for this version isn't on this computer yet (about 200 MB)."
+            : _engine.Update is { } v ? Locked ? $"Minecraft {v} is available. Stop the server to update." : $"Minecraft {v} is available. A backup is made first."
+            : _engine.Minecraft is null ? "OMNIServers doesn't update this one." : "Up to date.");
+
+    void RaiseEngine()
+    {
+        foreach (var n in new[] { nameof(EngineTitle), nameof(EngineLine), nameof(EngineMissing), nameof(EngineUpdates), nameof(EngineError), nameof(HasEngineError) }) Raise(n);
+        DownloadEngineCommand?.RaiseCanExecuteChanged(); UpdateWorldCommand?.RaiseCanExecuteChanged();
+    }
+
+    void EngineWork(string? now, string? error = null) { _engineWork = now; _engineError = error; RaiseEngine(); }
+
+    async Task LookAtEngineAsync()
+    {
+        if (!IsOmniHost) return;
+        string dir = R.Path, target = R.LaunchTarget;
+        try
+        {
+            _engine = await Task.Run(() => OmniHostAdapter.EngineTag(target, dir) is not { } tag ? new EngineState()
+                : new EngineState(PumpkinEngine.MinecraftOf(tag), OmniHostAdapter.ResolveBinary(target, dir) is null, OmniHostUpdate.Available(dir, target)?.Minecraft));
+        }
+        catch (Exception e) { _engineError = e.Message; }
+        RaiseEngine();
+    }
+
+    async Task DownloadEngineAsync()
+    {
+        if (OmniHostAdapter.EngineTag(R.LaunchTarget, R.Path) is not { } tag) return;
+        EngineWork("Downloading…");
+        string? error = null;
+        try
+        {
+            R.LaunchTarget = await PumpkinEngine.EnsureInstalledAsync(new Progress<ProvisionProgress>(p => { if (_engineWork is not null) EngineWork(p.Message); }), tag: tag);
+            AppServices.Store.Update(R);
+        }
+        catch (Exception e) { error = e.Message; }
+        EngineWork(null, error);
+        await LookAtEngineAsync();
+    }
+
+    async Task UpdateWorldAsync()
+    {
+        if (_engine.Update is not { } v || Locked || _server.Runtime.Maintenance is not null) return;
+        if (!await Dialogs.Current.ConfirmAsync($"Update to Minecraft {v}?", $"OMNIServers makes a checked backup first, then updates the world. Players then need Minecraft {v}. The only way back is to restore the backup.", "Back up and update", icon: "refresh")) return;
+        if (Locked) return;   // started while the question was open
+        _server.Runtime.Maintenance = "This server's world is being updated. Wait until it's done.";   // nothing may start it meanwhile
+        EngineWork("Getting ready…");
+        string? error = null;
+        try
+        {
+            string dir = R.Path, target = R.LaunchTarget;
+            var steps = new Progress<string>(m => { if (_engineWork is not null) EngineWork(m); });
+            R.LaunchTarget = await Task.Run(() => OmniHostUpdate.RunAsync(dir, target, progress: steps));
+            R.McVersion = PumpkinEngine.MinecraftVersion;
+            AppServices.Store.Update(R);
+            _server.Refresh();
+            ToastService.Shared.Show($"Updated to Minecraft {PumpkinEngine.MinecraftVersion}", "The backup from before is in Backups.", "check-circle", "ok");
+        }
+        catch (Exception e) { error = e.Message; }
+        finally { _server.Runtime.Maintenance = null; }
+        EngineWork(null, error);
+        await LookAtEngineAsync();
+    }
     public AsyncCommand MoveToOmniHostCommand { get; private set; } = null!;
     public bool ExpertMode => AppServices.Settings.ExpertMode;
     public RamKind RamKind => RamAdvisor.KindFor(R.ServerType);
@@ -171,7 +252,7 @@ public sealed class ServerSettingsViewModel : ViewModelBase
             Port = OmniHostAdapter.Port(R.Path);
         }
         var p = Properties.Load(R.Path);
-        if (IsOmniHost) { _loading = false; Raise(nameof(HasProperties)); Raise(nameof(HasOmniConfig)); return; }
+        if (IsOmniHost) { _loading = false; Raise(nameof(HasProperties)); Raise(nameof(HasOmniConfig)); Raise(nameof(NoOmniConfig)); return; }
         Motd = p.GetOr(MotdKey, "");
         MaxPlayers = p.GetInt("max-players", 20);
         Port = p.GetInt("server-port", IsBedrock ? 19132 : 25565);

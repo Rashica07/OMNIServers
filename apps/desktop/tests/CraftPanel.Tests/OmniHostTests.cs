@@ -48,23 +48,24 @@ public class PumpkinEngineTests
         var root = Path.Combine(t.Path, "engines");
         var placed = PumpkinEngine.Place(file, good, "1.0+x", root);
         Assert.True(File.Exists(placed));
-        Assert.Equal(placed, PumpkinEngine.InstalledBinary(root));
+        Assert.Equal(placed, PumpkinEngine.InstalledBinary("1.0+x", root));
         if (!OperatingSystem.IsWindows()) Assert.True(File.GetUnixFileMode(placed).HasFlag(UnixFileMode.UserExecute));
 
         var root2 = Path.Combine(t.Path, "engines2");
         Assert.Throws<ProvisionException>(() => PumpkinEngine.Place(file, new string('0', 64), "1.0+x", root2));
-        Assert.Null(PumpkinEngine.InstalledBinary(root2));   // nothing was installed
+        Assert.Null(PumpkinEngine.InstalledBinary("1.0+x", root2));   // nothing was installed
     }
 
     [Fact]
-    public void PrefersThePinnedEngineThenTheNewestInstalled()
+    public void NeverHandsOutAnotherReleasesEngine()
     {
         using var t = new TempDir();
         var root = Path.Combine(t.Path, "e");
         foreach (var tag in new[] { "0.1.0", "0.3.0" }) { Directory.CreateDirectory(Path.Combine(root, tag)); File.WriteAllText(PumpkinEngine.BinaryPath(tag, root), "x"); }
-        Assert.Equal(PumpkinEngine.BinaryPath("0.3.0", root), PumpkinEngine.InstalledBinary(root));
+        Assert.Null(PumpkinEngine.InstalledBinary(root: root));
+        Assert.Equal(PumpkinEngine.BinaryPath("0.1.0", root), PumpkinEngine.InstalledBinary("0.1.0", root));
         Directory.CreateDirectory(Path.Combine(root, PumpkinEngine.PinnedTag)); File.WriteAllText(PumpkinEngine.BinaryPath(PumpkinEngine.PinnedTag, root), "x");
-        Assert.Equal(PumpkinEngine.BinaryPath(PumpkinEngine.PinnedTag, root), PumpkinEngine.InstalledBinary(root));
+        Assert.Equal(PumpkinEngine.BinaryPath(PumpkinEngine.PinnedTag, root), PumpkinEngine.InstalledBinary(root: root));
     }
 }
 
@@ -152,8 +153,9 @@ public class PumpkinConfigTests
     {
         using var t = new TempDir();
         File.WriteAllText(Path.Combine(t.Path, PumpkinConfig.FileName), "default_gamemode = \"Survival\"\n[networking.java]\nmotd = \"x\"\n");
-        PumpkinConfig.EnsureFavicon(t.Path);
+        PumpkinConfig.Prepare(t.Path, 25599);
         Assert.Equal("\"server-icon.png\"", PumpkinConfig.RawValue(File.ReadAllText(Path.Combine(t.Path, PumpkinConfig.FileName)), "", "favicon_path"));
+        Assert.Equal(25599, PumpkinConfig.Control(t.Path)!.Port); Assert.Equal(40, PumpkinConfig.Control(t.Path)!.Secret.Length);
     }
 }
 
@@ -176,22 +178,29 @@ public class OmniHostAdapterTests
     {
         using var t = new TempDir();
         var bin = Path.Combine(t.Path, "p"); File.WriteAllText(bin, "x");
-        Assert.Equal(bin, OmniHostAdapter.ResolveBinary(bin, t.Path, "/engine"));
-        Assert.Equal("/engine", OmniHostAdapter.ResolveBinary(Path.Combine(t.Path, "gone"), t.Path, "/engine"));
-        Assert.Null(OmniHostAdapter.ResolveBinary("", t.Path, null));
-        Assert.Equal(bin, OmniHostAdapter.ResolveBinary("p", t.Path, null));
+        var root = Path.Combine(t.Path, "engines", "pumpkin");
+        Assert.Equal(bin, OmniHostAdapter.ResolveBinary(bin, t.Path, root));
+        Assert.Equal(bin, OmniHostAdapter.ResolveBinary("p", t.Path, root));
+        var old = PumpkinEngine.Releases[1].Tag;
+        var gone = Path.Combine("/elsewhere/engines/pumpkin", old, "pumpkin");
+        var now = PumpkinEngine.BinaryPath(PumpkinEngine.PinnedTag, root); Directory.CreateDirectory(Path.GetDirectoryName(now)!); File.WriteAllText(now, "x");
+        Assert.Null(OmniHostAdapter.ResolveBinary(gone, t.Path, root));   // only the newest is here: that isn't this server's engine
+        var its = PumpkinEngine.BinaryPath(old, root); Directory.CreateDirectory(Path.GetDirectoryName(its)!); File.WriteAllText(its, "x");
+        Assert.Equal(its, OmniHostAdapter.ResolveBinary(gone, t.Path, root));
     }
 
     [Fact]
     public void RunsInTheServerFolderWithNoArguments()
     {
         using var t = new TempDir();
-        var spec = OmniHostAdapter.StartCommand(new ServerConfig(t.Path, "/x/pumpkin", "", 0, ServerType.OmniHost, null), "/x/pumpkin");
+        var spec = OmniHostAdapter.StartCommand(new ServerConfig(t.Path, Exe(t), "", 0, ServerType.OmniHost, null), t.Path);
         Assert.NotNull(spec);
         Assert.Equal(t.Path, spec!.WorkingDirectory);
         Assert.Empty(spec.Args);
-        Assert.Null(OmniHostAdapter.StartCommand(new ServerConfig(t.Path, "", "", 0, ServerType.OmniHost, null), null));
+        Assert.Null(OmniHostAdapter.StartCommand(new ServerConfig(t.Path, "", "", 0, ServerType.OmniHost, null), Path.Combine(t.Path, "none")));
     }
+
+    static string Exe(TempDir t) { var f = Path.Combine(t.Path, "pumpkin"); File.WriteAllText(f, "x"); return f; }
 
     [Theory]
     [InlineData("INFO  Server is now running", ServerStatus.Running)]
@@ -204,7 +213,7 @@ public class OmniHostAdapterTests
     public void ConsoleIsShortAndNamesOmniHost()
     {
         Assert.Equal("[12:00:00] Ready. Join on port 25565", OmniHostLog.Simplify("12:00:00 INFO  Server is now running. | Java Edition: 0.0.0.0:25565 | Bedrock: off"));
-        Assert.Equal("[12:00:00] Starting OMNIHost (Minecraft 26.3)", OmniHostLog.Simplify("12:00:00 INFO  Starting Pumpkin 0.2.2"));
+        Assert.Equal("[12:00:00] Starting OMNIHost (Minecraft 26.3)", OmniHostLog.Simplify("12:00:00 INFO  Starting Pumpkin 0.2.2+26.3-26.60"));
         Assert.Equal("[12:00:01] Warning: OMNIHost is slow", OmniHostLog.Simplify("12:00:01 WARN  PumpkinMC is slow"));
         Assert.Null(OmniHostLog.Simplify("12:00:00 DEBUG  anything"));
         Assert.Null(OmniHostLog.Simplify("12:00:00 INFO  Please donate to the project"));

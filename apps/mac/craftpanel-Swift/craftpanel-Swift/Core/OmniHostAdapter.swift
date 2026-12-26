@@ -94,7 +94,7 @@ nonisolated enum OmniHostLog {
         "starting worlds", "saving level", "saving chunks", "joining 1 threads", "schedule: waiting",
         "flushing", "completed worlds", "telemetry", "not a tty",
         "function(s)", "environment(s)", "joining 0 threads", "management server is listening",
-        "changed because values were missing", "missing values were filled", "found existing log file",
+        "changed because values were missing", "missing values were filled", "found existing log file", "a new version of pumpkin",
     ]
 
     /// Every spelling of the engine's name becomes OMNIHost.

@@ -36,7 +36,7 @@ public static class SnapshotManager
     /// </summary>
     public static List<string> WorldFolders(string dir)
     {
-        var level = Properties.Load(dir).GetOr("level-name", "world");
+        var level = File.Exists(Path.Combine(dir, Adapters.PumpkinConfig.FileName)) ? Adapters.PumpkinConfig.LevelName(dir) : Properties.Load(dir).GetOr("level-name", "world");
         if (level.Length == 0 || level.IndexOfAny(['/', '\\']) >= 0 || level is "." or "..") level = "world";
         return new[] { level, level + "_nether", level + "_the_end", "worlds/" + level }.Where(r => Directory.Exists(Path.Combine(dir, r))).ToList();
     }
