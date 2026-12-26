@@ -10,7 +10,7 @@
 
 OMNIServers is a desktop app for Mac, Windows and Linux that creates, runs and backs up Minecraft servers on your own computer. It supports Vanilla, Paper, Fabric, Forge and NeoForge, with no account, no ads and no premium tier. Nothing leaves your machine.
 
-> OMNIServers is a work in progress. Features and details may change before release.
+> OMNIServers is out but a work in progress, I never stop working. Features and details may change before release.
 
 | App | For | Built with | Folder |
 |---|---|---|---|
