@@ -28,9 +28,7 @@ struct SyntaxTextView: NSViewRepresentable {
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
         textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        textView.textColor = NSColor(CPColor.ink)
-        textView.backgroundColor = NSColor(CPColor.surface2)
-        textView.insertionPointColor = NSColor(CPColor.ink)
+        textView.drawsBackground = false   // the scroll view paints the field once
         textView.textContainerInset = NSSize(width: 10, height: 10)
         // `wrap="off"` on the Tauri side — long config lines scroll
         // horizontally instead of wrapping, which keeps indentation and
@@ -49,16 +47,16 @@ struct SyntaxTextView: NSViewRepresentable {
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = true
-        scrollView.backgroundColor = NSColor(CPColor.surface2)
         scrollView.documentView = textView
 
         context.coordinator.textView = textView
-        textView.highlightAll()
+        paint(scrollView, context.coordinator)
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = context.coordinator.textView else { return }
+        paint(scrollView, context.coordinator)
         if textView.lang != lang {
             textView.lang = lang
             textView.highlightAll()
@@ -72,8 +70,19 @@ struct SyntaxTextView: NSViewRepresentable {
         }
     }
 
+    /// AppKit keeps the colours it was given, so they are set again when the theme or accent changes.
+    private func paint(_ scrollView: NSScrollView, _ coordinator: Coordinator) {
+        guard let textView = coordinator.textView, coordinator.palette != CPColor.palette else { return }
+        coordinator.palette = CPColor.palette
+        textView.textColor = NSColor(CPColor.ink)
+        textView.insertionPointColor = NSColor(CPColor.ink)
+        scrollView.backgroundColor = NSColor(CPColor.field)
+        textView.highlightAll()
+    }
+
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
+        var palette: CPPalette?
         weak var textView: HighlightingTextView?
 
         init(text: Binding<String>) { self.text = text }

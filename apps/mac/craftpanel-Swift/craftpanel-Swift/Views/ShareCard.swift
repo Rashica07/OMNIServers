@@ -10,28 +10,28 @@ struct ShareCard: View {
     let server: ServerRecord
 
     @State private var view: ShareView?
-    @State private var busy = false
+    private enum Work { case share, stop }
+    @State private var work: Work?
     @State private var errorText: String?
     @State private var copied = false
 
     private var root: URL { URL(fileURLWithPath: server.path) }
 
     var body: some View {
-        SettingsCard(title: "Play the same world on two computers", symbol: "arrow.left.arrow.right",
+        SettingsCard(title: "Play the same world on two computers", symbol: "users",
                      description: "Hand the world back and forth with a friend, or between your own machines, via a folder you already keep in iCloud/Dropbox.") {
             if let view, view.shared {
                 sharedBody(view)
             } else {
-                Button(busy ? "Sharing…" : "Share via Synced Folder") {
+                Button(work == .share ? "Sharing…" : "Share via Synced Folder") {
                     Task { await share() }
                 }
-                .cpButton(.primary)
-                .disabled(busy)
+                .cpButton(.primary, busy: work == .share).disabled(work != nil)
             }
 
             if let errorText {
-                Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(CPColor.warn)
+                Label(errorText, icon: "alert")
+                    .font(CPFont.tiny()).foregroundStyle(CPColor.warn)
             }
         }
         .task(id: server.id) { reload() }
@@ -40,19 +40,19 @@ struct ShareCard: View {
     @ViewBuilder
     private func sharedBody(_ v: ShareView) -> some View {
         HStack(spacing: 8) {
-            Text("Code").font(.caption).foregroundStyle(CPColor.inkFaint)
-            Text(v.code ?? "").font(.system(.body, design: .monospaced).weight(.semibold))
+            Text("Code").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
+            Text(v.code ?? "").font(CPFont.mono(13).weight(.semibold))
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(CPColor.surface2).clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             Button(copied ? "Copied" : "Copy") { copy(v.code ?? "") }
             leaseBadge(v)
         }
         Text("Synced-folder mode. On the other device: point OMNIServers at this same folder, then enter this code.")
-            .font(.caption2).foregroundStyle(CPColor.inkFaint)
-        Button("Stop Sharing", role: .destructive) {
+            .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
+        Button(work == .stop ? "Stopping…" : "Stop Sharing", role: .destructive) {
             Task { await unshare() }
         }
-        .disabled(busy)
+        .cpButton(.danger, busy: work == .stop).disabled(work != nil)
     }
 
     private func leaseBadge(_ v: ShareView) -> some View {
@@ -65,7 +65,7 @@ struct ShareCard: View {
             return ("Available", CPColor.ok)
         }()
         return Text(text)
-            .font(.caption2.weight(.medium))
+            .font(CPFont.tiny(.medium))
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(tone.opacity(0.15)).foregroundStyle(tone)
             .clipShape(Capsule())
@@ -76,8 +76,8 @@ struct ShareCard: View {
     }
 
     private func share() async {
-        busy = true; errorText = nil
-        defer { busy = false }
+        work = .share; errorText = nil
+        defer { work = nil }
         do {
             _ = try ShareLease.createShare(dir: root, name: server.name)
             reload()
@@ -87,8 +87,8 @@ struct ShareCard: View {
     }
 
     private func unshare() async {
-        busy = true; errorText = nil
-        defer { busy = false }
+        work = .stop; errorText = nil
+        defer { work = nil }
         do {
             try ShareLease.unshare(dir: root, deviceID: ShareLease.thisDeviceID)
             reload()

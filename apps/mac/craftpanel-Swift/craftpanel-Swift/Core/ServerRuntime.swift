@@ -43,12 +43,21 @@ final class ServerRuntime {
 
     @MainActor private(set) var snapshot: ProcSnapshot
 
-    /// Every status change goes through here so side services (the Playit agent) hear about it exactly once,
+    /// Every status change goes through here so side services (the Playit agent, the tunnel) hear about it exactly once,
     /// whichever path changed it (start, stop, crash, re-adopt).
     @MainActor private func setStatus(_ new: ServerStatus) {
         let old = snapshot.status
         snapshot.status = new
-        if old != new { PlayitCoordinator.shared.statusChanged(serverID: serverID, status: new) }
+        if old != new {
+            PlayitCoordinator.shared.statusChanged(serverID: serverID, status: new)
+            if new == .stopped || new == .crashed { TunnelPermission.shared.serverStopped(serverID) }
+        }
+    }
+    /// For tests and pictures only: looks like a server in this state. Nothing starts, and the tunnel code isn't told.
+    @MainActor func pretend(_ status: ServerStatus, pid: Int32? = nil, startedAt: Date? = nil, needsEULA: Bool = false, reattached: Bool = false) {
+        guard isRunningUnitTests else { return }
+        snapshot.status = status; snapshot.pid = pid; snapshot.startedAt = startedAt
+        snapshot.needsEULA = needsEULA; snapshot.reattached = reattached
     }
     /// What kind of server this runtime last launched (decides the stop command).
     @MainActor private var runningType: ServerType = .vanilla
@@ -564,21 +573,9 @@ final class ServerRuntime {
         }
     }
 
-    /// Write `eula=true` so the next launch proceeds. Mirrors
-    /// `ProcessManager::accept_eula`.
+    /// Somebody pressed Accept in the console: the next start goes through.
     @MainActor func acceptEULA(record: ServerRecord) throws {
-        let path = URL(fileURLWithPath: record.path).appending(path: "eula.txt")
-        let existing = (try? String(contentsOf: path, encoding: .utf8)) ?? ""
-        let updated: String
-        if existing.contains("eula=") {
-            updated = existing
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .map { $0.hasPrefix("eula=") ? "eula=true" : String($0) }
-                .joined(separator: "\n")
-        } else {
-            updated = existing.isEmpty ? "eula=true\n" : existing + "\neula=true\n"
-        }
-        try updated.write(to: path, atomically: true, encoding: .utf8)
+        try Eula.write(in: URL(fileURLWithPath: record.path))
         snapshot.needsEULA = false
     }
 

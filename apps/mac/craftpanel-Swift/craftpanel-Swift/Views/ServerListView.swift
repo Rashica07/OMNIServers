@@ -32,19 +32,19 @@ enum ServerSection: String, CaseIterable, Identifiable, Hashable {
     /// SF Symbols throughout — no hand-drawn SVG icon set to maintain.
     var symbol: String {
         switch self {
-        case .performance: "chart.xyaxis.line"
+        case .performance: "activity"
         case .console: "terminal"
-        case .chat: "bubble.left.and.bubble.right"
+        case .chat: "message-circle"
         case .map: "map"
-        case .network: "antenna.radiowaves.left.and.right"
-        case .players: "person.2"
-        case .settings: "slider.horizontal.3"
-        case .addons: "sparkles"
-        case .mods: "shippingbox"
+        case .network: "signal"
+        case .players: "users"
+        case .settings: "sliders"
+        case .addons: "sparkle"
+        case .mods: "package"
         case .worlds: "globe"
-        case .backups: "clock.arrow.circlepath"
+        case .backups: "archive"
         case .files: "folder"
-        case .resourcepacks: "photo.stack"
+        case .resourcepacks: "image"
         }
     }
 
@@ -75,39 +75,63 @@ struct ServerListView: View {
     @Environment(ProcessManager.self) private var processes
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
 
-    @State private var selectedServer: ServerRecord?
+    /// What the content pane shows.
+    private enum Place: Equatable { case overview, settings, server(ServerRecord) }
+    @State private var place = Place.overview
     @Bindable private var router = AppRouter.shared
+    @Bindable private var actions = ServerActions.shared
+    @State private var permission = TunnelPermission.shared
     @State private var pendingFolder: URL?
     @State private var transferTarget: ServerRecord?
+    @State private var removing: ServerRecord?
     @State private var dropTargeted = false
     @AppStorage("cp.sidebarCollapsed") private var collapsed = false
-    /// The fleet-summary landing page — matches the Tauri app's own
-    /// "Overview" sidebar entry sitting above the server list. Starts
-    /// active since there's no server selected yet; a tap on any server
-    /// row clears it, a tap on "Overview" itself brings it back.
-    @State private var showOverview = true
-    /// App-level settings, matching the Tauri sidebar's own pinned
-    /// "OMNIServers settings" footer entry — a real gap this native build
-    /// had no counterpart for at all.
-    @State private var showAppSettings = false
-    /// ⌘K — jump to a server, a tab, or an action.
-    /// Set by the palette's "Server → Tab" commands, consumed once by
-    /// `ServerDetailShell` as its initial tab.
+    @Environment(\.accessibilityReduceMotion) private var still
+    /// Which page the content pane is on, for the move from one to the next.
+    private var placeKey: String {
+        switch place {
+        case .overview: "overview"
+        case .settings: "settings"
+        case .server(let server): "server-\(server.id)"
+        }
+    }
+    /// The tab to open next, consumed once by `ServerDetailShell`.
     @State private var pendingSection: ServerSection?
 
-    var body: some View {
-        VStack(spacing: 0) {
-            // Checks on launch, like a game launcher — silent unless
-            // there's actually something newer.
-            UpdateBanner()
+    private var chosen: ServerRecord? { if case .server(let s) = place { s } else { nil } }
 
-            // A plain two-pane layout (not NavigationSplitView) so macOS doesn't add its own sidebar button.
-            HStack(spacing: 0) {
-                serverColumn
-                Divider().overlay(CPColor.line)
-                detailColumn.frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func open(_ server: ServerRecord, _ section: ServerSection? = nil) {
+        pendingSection = section
+        place = .server(server)
+    }
+
+    private func add(_ server: ServerRecord) {
+        modelContext.insert(server)
+        open(server)
+    }
+
+    var body: some View {
+        // A plain two-pane layout (not NavigationSplitView) so macOS doesn't add its own sidebar button.
+        HStack(spacing: CPPane.gap) {
+            serverColumn.cpPane(.sidebar)
+            VStack(spacing: 0) {
+                // Checks on launch, like a game launcher — silent unless there's actually something newer.
+                UpdateBanner()
+                // A new page fades and rises into place. The old one goes at once, so the two never share the pane.
+                ZStack {
+                    detailColumn.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(placeKey)
+                        .transition(.cpPage(still: still))
+                }
+                .animation(CPMotion.hover, value: placeKey)
             }
+            .overlay(alignment: .bottom) { ToastOverlay() }
+            .cpPane(.content)
         }
+        // On the whole row of panes, so the page beside the sidebar moves with it.
+        .animation(still ? nil : CPMotion.hover, value: collapsed)
+        // The panes start under the title bar: the window buttons are macOS's own, where every other window has them.
+        .padding([.horizontal, .bottom], CPPane.inset)
         .task {
             // Re-adopt any server whose session file says it's still
             // alive from before this launch — runs once, since `.task`
@@ -117,25 +141,30 @@ struct ServerListView: View {
                 router.helpContext = "tour"
                 router.showHelp = true
             }
+            // Before any server needs it, so a schedule or a crash restart never has to wait for an answer.
+            guard !isRunningUnitTests, servers.contains(where: { !$0.serverType.isBedrock && !PlayitSettings.isEnabled($0.id) }) else { return }
+            try? await Task.sleep(for: .seconds(1))   // the tour, or a wizard, goes first
+            permission.appOpened()
         }
         .sheet(isPresented: $router.showHelp) { HelpView(context: router.helpContext) }
+        .sheet(item: Binding(get: { permission.question }, set: { _ in })) { q in
+            TunnelQuestionView(question: q) { permission.answer($0) }
+        }
+        // A question that waited behind another window can be asked now.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { _ in
+            Task { try? await Task.sleep(for: .milliseconds(400)); permission.windowClosed() }
+        }
         .onChange(of: router.destination) { _, dest in
             guard let dest else { return }
             router.destination = nil
             switch dest {
-            case .overview:
-                selectedServer = nil; showAppSettings = false; showOverview = true
-            case .settings:
-                selectedServer = nil; showOverview = false; showAppSettings = true
+            case .overview: place = .overview
+            case .settings: place = .settings
             case .server(let id, let section):
-                if let s = servers.first(where: { $0.id == id }) {
-                    selectedServer = s; showOverview = false; showAppSettings = false
-                    pendingSection = section
-                }
+                if let s = servers.first(where: { $0.id == id }) { open(s, section) }
             }
         }
-        .onChange(of: selectedServer) { _, s in router.selectedServerID = showOverview || showAppSettings ? nil : s?.id }
-        .onChange(of: showOverview) { _, o in if o { router.selectedServerID = nil } }
+        .onChange(of: place) { router.selectedServerID = chosen?.id }
         // Drop a server folder anywhere on the window to add it.
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
             guard let provider = providers.first else { return false }
@@ -156,8 +185,8 @@ struct ServerListView: View {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(CPColor.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                    .background(CPColor.bg.opacity(0.7))
-                    .overlay { Label("Drop a server folder to add it", systemImage: "folder.badge.plus").font(.title3.weight(.medium)) }
+                    .background(CPColor.solid.opacity(0.92), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay { Label("Drop a server folder to add it", icon: "folder-open").font(CPFont.text(15, weight: .medium)) }
                     .padding(8).allowsHitTesting(false)
             }
         }
@@ -165,35 +194,22 @@ struct ServerListView: View {
             if case .success(let url) = result { pendingFolder = url }
         }
         .sheet(item: $pendingFolder) { folder in
-            AddServerSheet(folder: folder) { newServer in
-                modelContext.insert(newServer)
-                selectedServer = newServer
-                showOverview = false
-                showAppSettings = false
-            }
+            AddServerSheet(folder: folder) { add($0) }
         }
         .sheet(item: $transferTarget) { target in
-            TransferToOmniHostSheet(server: target) { newServer in
-                selectedServer = newServer
-                showOverview = false
-                showAppSettings = false
-            }
+            TransferToOmniHostSheet(server: target) { open($0) }
         }
-        .sheet(isPresented: $router.showQuickStart) {
-            QuickStartSheet { newServer in
-                modelContext.insert(newServer)
-                selectedServer = newServer
-                showOverview = false
-                showAppSettings = false
-            }
+        .cpConfirm($removing, icon: "trash", title: { "Remove \($0.name)?" },
+                   message: { _ in "The server disappears from OMNIServers but its folder and world stay exactly where they are. You can add it again any time." },
+                   verb: "Remove", danger: true) { server in
+            if chosen?.id == server.id { place = .overview }
+            modelContext.delete(server)
         }
-        .sheet(isPresented: $router.showCreate) {
-            CreateServerWizard(startInModpackMode: router.createAsModpack) { newServer in
-                modelContext.insert(newServer)
-                selectedServer = newServer
-                showOverview = false
-                showAppSettings = false
-            }
+        .cpConfirm($actions.conflict, icon: "alert", title: { "\($0.server.name) is in use on another computer" },
+                   message: { "\($0.message)\n\nRunning it on two computers at once can damage the world." },
+                   verb: "Start anyway", danger: true) { actions.start($0.server, in: processes, force: true) }
+        .sheet(item: $router.creating) { start in
+            CreateServerWizard(start) { add($0) }
         }
         .background {
             // A hidden, always-present button is the standard SwiftUI way
@@ -207,22 +223,9 @@ struct ServerListView: View {
         .sheet(isPresented: $router.showPalette) {
             CommandPalette(
                 servers: servers,
-                onGoToServer: { server, section in
-                    selectedServer = server
-                    showOverview = false
-                    showAppSettings = false
-                    pendingSection = section
-                },
-                onOpenOverview: {
-                    selectedServer = nil
-                    showOverview = true
-                    showAppSettings = false
-                },
-                onOpenSettings: {
-                    selectedServer = nil
-                    showOverview = false
-                    showAppSettings = true
-                },
+                onGoToServer: { open($0, $1) },
+                onOpenOverview: { place = .overview },
+                onOpenSettings: { place = .settings },
                 onAddFolder: { router.showAddFolder = true },
                 onDismiss: { router.showPalette = false }
             )
@@ -235,255 +238,144 @@ struct ServerListView: View {
     }
 
     private func openHelp() {
-        router.helpContext = HelpContext.topic(settings: showAppSettings, overview: showOverview, section: router.currentSection)
+        router.helpContext = HelpContext.topic(settings: place == .settings, overview: place == .overview, section: router.currentSection)
         router.showHelp = true
     }
 
     private func openReport() {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        if let url = IssueLink.url(version: v, log: IssueLink.logTail(serverPath: selectedServer?.path)) { NSWorkspace.shared.open(url) }
+        if let url = IssueLink.url(version: v, log: IssueLink.logTail(serverPath: chosen?.path)) { NSWorkspace.shared.open(url) }
     }
 
-    /// A full-width quiet row (icon chip + label) for the expanded sidebar footer.
-    private func footerRow(symbol: String, title: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(CPColor.surface3)
-                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(CPColor.inkFaint)
-                }
-                .frame(width: 28, height: 28)
-                Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(CPColor.ink)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .cpTap(hoverScale: 1.0, shake: false)
-        .help(help)
-    }
+    // MARK: The sidebar
 
-    // MARK: Column 1 — servers
-
-    /// The sidebar: full list, or a slim rail of large icons (toggle at the top).
+    /// Full list, or a slim strip of icons (the button at the top changes it).
     private var serverColumn: some View {
-        Group { if collapsed { collapsedColumn } else { expandedColumn } }
-            .frame(width: collapsed ? 76 : 250)
-            .animation(.snappy(duration: 0.22), value: collapsed)
+        // One container that stays and changes width. A `Group` would hand the frame to whichever column is showing,
+        // so pressing the button replaced it instead of resizing it. Each column keeps its own width inside, so its rows
+        // don't reflow on the way.
+        ZStack(alignment: .topLeading) {
+            if collapsed { collapsedColumn.frame(width: CPSidebar.rail) }
+            else { expandedColumn.frame(width: CPSidebar.wide) }
+        }
+        .frame(width: collapsed ? CPSidebar.rail : CPSidebar.wide, alignment: .topLeading)
+        // Drawn once, over both widths, so it never moves when it is pressed. Both columns leave its place free.
+        .overlay(alignment: .topLeading) {
+            collapseButton.padding(.leading, CPSidebar.toggleLeading).padding(.top, CPSidebar.toggleTop)
+        }
     }
 
     private var collapseButton: some View {
         Button { collapsed.toggle() } label: {
-            Image(systemName: "sidebar.left").font(.system(size: 14, weight: .medium)).foregroundStyle(CPColor.inkFaint)
-                .frame(width: 28, height: 28).contentShape(Rectangle())
+            Image(icon: "panel-left").font(.system(size: 14, weight: .medium)).foregroundStyle(CPColor.inkFaint)
+                .frame(width: CPSidebar.toggle, height: CPSidebar.toggle).contentShape(Rectangle())
         }
         .cpTap(hoverScale: 1.1, shake: false)
-        .help(collapsed ? "Show the full sidebar" : "Shrink the sidebar to icons")
+        .iconHelp(collapsed ? "Show the full sidebar" : "Shrink the sidebar to icons")
     }
 
-    private func railTile(symbol: String? = nil, letter: String? = nil, active: Bool, dot: Color? = nil, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(active ? CPColor.accentMuted : CPColor.surface2)
-                    .overlay {
-                        if let symbol { Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundStyle(active ? CPColor.accentSoft : CPColor.ink) }
-                        else if let letter { Text(letter).font(CPFont.display(20, weight: .semibold)).foregroundStyle(active ? CPColor.accentSoft : CPColor.ink) }
-                    }
-                if let dot { StatusMarker(color: dot, lit: dot == CPColor.ok, size: 9).padding(4) }
-            }
-            .frame(width: 52, height: 52)
-            .contentShape(Rectangle())
-        }
-        .cpTap(hoverScale: 1.06, shake: false)
-        .help(help)
+    /// The rows that are not servers, the same in both widths.
+    private struct Entry { let icon: String, title: String, help: String, on: Bool, action: () -> Void }
+
+    private var places: [Entry] {
+        [Entry(icon: "gauge", title: "Overview", help: "All servers at a glance", on: place == .overview) { place = .overview },
+         Entry(icon: "cube", title: "Play Minecraft", help: "Open OMNI Launcher", on: false, action: openLauncher)]
     }
+
+    private var tools: [Entry] {
+        [Entry(icon: "help", title: "Help & tutorials", help: "Search OMNIServers help and tutorials", on: false, action: openHelp),
+         Entry(icon: "flag", title: "Report an issue", help: "Report a bug or send an idea. Opens a new issue on GitHub", on: false, action: openReport),
+         Entry(icon: "gear", title: "Settings", help: "OMNIServers settings: Java, updates and more", on: place == .settings) { place = .settings }]
+    }
+
+    @ViewBuilder
+    private func group(_ entries: [Entry]) -> some View {
+        let on = entries.firstIndex(where: \.on)
+        VStack(spacing: CPSidebar.gap) {
+            ForEach(Array(entries.enumerated()), id: \.element.title) { i, e in
+                let corners = CPCorners.column(i, of: entries.count, chosen: on, pill: CPSidebar.rowHeight / 2)
+                if collapsed { RailTile(icon: e.icon, on: e.on, corners: corners, help: e.title == "Overview" ? e.title : e.title + ": " + e.help, action: e.action) }
+                else { SidebarRow(icon: e.icon, title: e.title, on: e.on, corners: corners, help: e.help, action: e.action) }
+            }
+        }
+    }
+
+    private var serverRows: some View {
+        let on = servers.firstIndex { $0.id == chosen?.id }
+        return VStack(spacing: CPSidebar.gap) {
+            ForEach(Array(servers.enumerated()), id: \.element.id) { i, server in
+                LiveSidebarServer(server: server, runtime: processes.runtime(for: server.id), rail: collapsed, on: i == on,
+                                  corners: CPCorners.column(i, of: servers.count, chosen: on, pill: CPSidebar.rowHeight / 2)) { open(server) }
+                    .contextMenu { serverMenu(server) }
+                    .transition(.opacity)
+            }
+        }
+        // A server that is added or removed fades, and the others close up.
+        .animation(still ? nil : CPMotion.hover, value: servers.map(\.id))
+    }
+
+    private func newServer() { router.creating = .own }
 
     private var collapsedColumn: some View {
-        VStack(spacing: 10) {
-            collapseButton.padding(.top, 10)
-            railTile(symbol: "plus", active: false, help: "New server") { router.createAsModpack = false; router.showCreate = true }
-            railTile(symbol: "square.grid.2x2", active: showOverview, help: "Overview") { selectedServer = nil; showOverview = true; showAppSettings = false }
-            Divider().overlay(CPColor.line).padding(.horizontal, 12)
+        VStack(spacing: 14) {
+            Color.clear.frame(width: CPSidebar.toggle, height: CPSidebar.toggle).padding(.top, CPSidebar.toggleTop)
+            Button(action: newServer) { Image(icon: "plus").font(.system(size: 18, weight: .semibold)).frame(width: 52 - 2 * CPButtonSize.md.hPad) }
+                .cpButton(.primary).iconHelp("New server")
             ScrollView {
-                VStack(spacing: 10) {
-                    ForEach(servers) { server in
-                        railTile(letter: String(server.name.prefix(1)).uppercased(),
-                                 active: !showOverview && !showAppSettings && server.id == selectedServer?.id,
-                                 dot: statusColor(for: server), help: "\(server.name) · \(server.serverType.label)") { selectedServer = server }
-                            .contextMenu { serverMenu(server) }
-                    }
+                VStack(spacing: 14) {
+                    group(places)
+                    serverRows
                 }
-                .padding(.vertical, 2)
+                .padding(.horizontal, 12).padding(.vertical, 4)
             }
             .scrollIndicators(.hidden)
-            railTile(symbol: "cube.fill", active: false, help: "Play Minecraft: open OMNI Launcher") { openLauncher() }
-            railTile(symbol: "questionmark.circle", active: false, help: "Help and tutorials") { openHelp() }
-            railTile(symbol: "exclamationmark.bubble", active: false, help: "Report an issue") { openReport() }
-            railTile(symbol: "gearshape.fill", active: showAppSettings, help: "OMNIServers Settings") { selectedServer = nil; showOverview = false; showAppSettings = true }
-                .padding(.bottom, 12)
+            group(tools).padding(.bottom, 14)
         }
         .frame(maxWidth: .infinity)
-        .background(CPColor.surface)
-        .onChange(of: selectedServer) { _, newValue in
-            if newValue != nil { showOverview = false; showAppSettings = false }
-        }
     }
 
     private var expandedColumn: some View {
-        // A hand-rolled `ScrollView` + `LazyVStack`, not a native `List` —
-        // `List`'s own selection highlight/insets/separators read as
-        // System Settings, not OMNIServers's flat sidebar. Every row draws
-        // its own hover/selected background instead.
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 1) {
-                SidebarNavRow(title: "Overview", symbol: "square.grid.2x2", isActive: showOverview) {
-                    selectedServer = nil
-                    showOverview = true
-                    showAppSettings = false
-                }
-                .padding(.top, 6)
-
-                SidebarNavRow(title: "Play Minecraft", symbol: "cube.fill", isActive: false) { openLauncher() }
-                    .help("Open OMNI Launcher")
-
-                Text("Your servers")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(CPColor.inkFaint)
-                    .padding(.top, 16)
-                    .padding(.bottom, 4)
-                    .padding(.horizontal, 8)
-
-                ForEach(servers) { server in
-                    SidebarServerRow(
-                        server: server,
-                        statusColor: statusColor(for: server),
-                        isSelected: !showOverview && server.id == selectedServer?.id
-                    )
-                    .contentShape(Rectangle())
-                    .onTapGesture { selectedServer = server }
-                    .contextMenu { serverMenu(server) }
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-        }
-        .safeAreaInset(edge: .top) {
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
-                    Wordmark(size: 22)
+                    // The sidebar button's place, level with the name.
+                    Color.clear.frame(width: CPSidebar.toggle, height: CPSidebar.toggle)
+                        .padding(.leading, CPSidebar.toggleLeading - CPSidebar.side)
+                    Wordmark(size: 24)
                     Spacer(minLength: 0)
-                    collapseButton
+                    // Only the number fits beside the button, as in the Windows/Linux app.
                     if runningCount > 0 {
-                        HStack(spacing: 4) {
-                            StatusMarker(color: CPColor.ok, lit: true, size: 6)
-                            Text("\(runningCount)").font(.caption2.weight(.semibold))
-                        }
-                        .foregroundStyle(CPColor.okSoft)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(CPColor.ok.opacity(0.15))
-                        .clipShape(Capsule())
-                        .help("\(runningCount) server\(runningCount == 1 ? "" : "s") running")
+                        Text("\(runningCount)").font(CPFont.text(11.5, weight: .semibold)).monospacedDigit().foregroundStyle(CPColor.okSoft)
+                            .padding(.horizontal, 8).frame(height: 20)
+                            .background(CPTone.ok.bg, in: CPPill).overlay(CPPill.strokeBorder(CPTone.ok.line, lineWidth: 1))
+                            .iconHelp("\(runningCount) running")
                     }
                 }
-                // Tauri's split button: main half creates, the chevron opens
-                // Quick start / modpacks / existing folder.
-                HStack(spacing: 1) {
-                    Button {
-                        router.createAsModpack = false
-                        router.showCreate = true
+                // Two joined buttons: the big one creates, the small one opens the other ways to start.
+                HStack(spacing: 2) {
+                    NewServerPart(left: true, action: newServer) {
+                        Label("New server", icon: "plus").font(CPFont.text(14, weight: .bold))
+                    }
+                    CPMenuButton(help: "More ways to add a server", corners: .init(left: 6, right: 20), alignRight: true) {
+                        [CPMenuItem(title: "Quick start: Skyblock, Bedwars, Survival…", icon: "zap") { router.creating = .gameMode },
+                         CPMenuItem(title: "Browse modpacks…", icon: "package") { router.creating = .modpack },
+                         CPMenuItem(title: "Add an existing folder…", icon: "folder-open") { router.showAddFolder = true }]
                     } label: {
-                        Label("New server", systemImage: "plus")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .contentShape(Rectangle())
+                        NewServerPart.face(left: false) { Image(icon: "chevron-down").font(.system(size: 16, weight: .semibold)) }
                     }
-                    .buttonStyle(.plain)
-                    Rectangle().fill(CPColor.onAccent.opacity(0.18)).frame(width: 1, height: 22)
-                    Menu {
-                        Button { router.showQuickStart = true } label: {
-                            Label("Quick start — Skyblock, Bedwars, Survival…", systemImage: "sparkles")
-                        }
-                        Button { router.createAsModpack = true; router.showCreate = true } label: {
-                            Label("Browse modpacks…", systemImage: "shippingbox")
-                        }
-                        Button { router.showAddFolder = true } label: {
-                            Label("Add an existing folder…", systemImage: "folder.badge.plus")
-                        }
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .bold))
-                            .frame(width: 34, height: 38)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("More ways to add a server")
                 }
-                .foregroundStyle(CPColor.onAccent)
-                .background(CPColor.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 10)
-            .background(CPColor.surface)
-        }
-        .onChange(of: selectedServer) { _, newValue in
-            if newValue != nil { showOverview = false; showAppSettings = false }
-        }
-        .background(CPColor.surface)
-        .overlay {
-            if servers.isEmpty {
-                CPEmptyState(
-                    icon: "server.rack",
-                    title: "No servers yet",
-                    message: "Add a folder with an existing Minecraft server, and OMNIServers will figure out what it is."
-                )
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-            footerRow(symbol: "questionmark.circle", title: "Help & tutorials", help: "Search OMNIServers help and tutorials") { openHelp() }
-            footerRow(symbol: "exclamationmark.bubble", title: "Report an issue", help: "Report a bug or send an idea. Opens a new issue on GitHub") { openReport() }
-            Button {
-                selectedServer = nil
-                showOverview = false
-                showAppSettings = true
-            } label: {
-                HStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(showAppSettings ? CPColor.accentMuted : CPColor.surface2)
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(showAppSettings ? CPColor.accentSoft : CPColor.inkFaint)
-                    }
-                    .frame(width: 28, height: 28)
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("OMNIServers Settings")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(CPColor.ink)
-                        Text("Java, updates & more")
-                            .font(.system(size: 10))
-                            .foregroundStyle(CPColor.inkFaint)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(CPColor.inkGhost)
+            .padding(.horizontal, CPSidebar.side).padding(.top, CPSidebar.toggleTop).padding(.bottom, 10)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    group(places)
+                    Text("Your servers").font(CPFont.text(11, weight: .medium)).foregroundStyle(CPColor.inkFaint)
+                        .padding(.leading, CPSidebar.side).padding(.top, 16).padding(.bottom, 8)
+                    if servers.isEmpty { CPEmptyState(icon: "server", title: "No servers yet", compact: true) } else { serverRows }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
+                .padding(.horizontal, CPSidebar.side).padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
-            }
-            .background(CPColor.surface2)
+            group(tools).padding(CPSidebar.side)
         }
     }
 
@@ -491,13 +383,11 @@ struct ServerListView: View {
     private func serverMenu(_ server: ServerRecord) -> some View {
         let running = processes.isRunning(server.id)
         if running {
-            Button("Stop") { try? processes.stop(server.id) }
+            Button("Stop") { actions.stop(server, in: processes) }.disabled(processes.runtime(for: server.id).snapshot.status == .stopping)
         } else {
-            Button("Start") {
-                do { try processes.start(server) } catch { Toasts.shared.show("Couldn't start", detail: error.localizedDescription, symbol: "exclamationmark.triangle") }
-            }
+            Button("Start") { actions.start(server, in: processes) }
         }
-        Button("Open") { selectedServer = server; showOverview = false; showAppSettings = false }
+        Button("Open") { open(server) }
         if OmniHostTransfer.canTransfer(server.serverType) {
             Button("Move to OMNIHost…") { transferTarget = server }
         }
@@ -505,60 +395,44 @@ struct ServerListView: View {
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: server.path)]) }
         Button("Copy folder path") { Toasts.shared.copy(server.path, what: "Path") }
         Divider()
-        Button("Remove from OMNIServers", role: .destructive) {
-            if selectedServer?.id == server.id { selectedServer = nil; showOverview = true }
-            modelContext.delete(server)
-        }
-        .disabled(running)
+        Button("Remove from OMNIServers…", role: .destructive) { removing = server }.disabled(running)
     }
 
     private var runningCount: Int {
         servers.count { processes.isRunning($0.id) }
     }
 
-    private func statusColor(for server: ServerRecord) -> Color {
-        switch processes.runtime(for: server.id).snapshot.status {
-        case .running: CPColor.ok
-        case .starting, .stopping: CPColor.warn
-        case .crashed: CPColor.bad
-        case .stopped, .unknown: CPColor.inkGhost
-        }
-    }
-
-    // MARK: Detail — the server's own tabbed content, or Overview/Settings
+    // MARK: The content pane
 
     @ViewBuilder
     private var detailColumn: some View {
-        if showAppSettings {
-            AppSettingsView()
-        } else if showOverview {
-            OverviewView(servers: servers, onCreated: { newServer in
-                modelContext.insert(newServer)
-                selectedServer = newServer
-                showOverview = false
-            }) { server in
-                selectedServer = server
-                showOverview = false
-            }
-        } else if let server = selectedServer {
-            // `.id` forces a fresh `ServerDetailShell` (and its
-            // `@State selectedSection`) per server — without it, SwiftUI
-            // can keep the previous server's selected tab when switching
-            // in the sidebar, since the call site's structural identity
-            // doesn't change just because `server` does.
-            ServerDetailShell(server: server, pendingSection: $pendingSection, onServerRemoved: {
-                selectedServer = nil
-                showOverview = true
-            })
-                .id(server.id)
-        } else {
-            ContentUnavailableView(
-                "Select a server",
-                systemImage: "arrow.left",
-                description: Text("Pick one from the list, or add a new one.")
-            )
-            .background(CPColor.bg)
+        switch place {
+        case .settings: AppSettingsView()
+        case .overview: OverviewView(servers: servers, onCreated: { add($0) }) { open($0, $1) }
+        case .server(let server):
+            // `.id` gives each server a fresh page: otherwise the next one would open on the tab of the last one.
+            ServerDetailShell(server: server, pendingSection: $pendingSection, onServerRemoved: { place = .overview }).id(server.id)
         }
+    }
+}
+
+/// A server in the list with its live values.
+private struct LiveSidebarServer: View {
+    let server: ServerRecord
+    let runtime: ServerRuntime
+    let rail: Bool
+    let on: Bool
+    let corners: (top: CGFloat, bottom: CGFloat)
+    let action: () -> Void
+    @State private var limits = ServerLimits()
+
+    var body: some View {
+        let facts = ServerFacts.of(server, runtime, limits: limits)
+        Group {
+            if rail { RailTile(server: facts, on: on, corners: corners, action: action) }
+            else { SidebarServerRow(facts: facts, on: on, corners: corners, action: action) }
+        }
+        .task(id: runtime.snapshot.status) { limits = .read(server.path, server.serverType) }
     }
 }
 
@@ -568,93 +442,33 @@ extension URL: @retroactive Identifiable {
     public var id: String { absoluteString }
 }
 
-/// The "Overview" row above the server list — its own hover/active
-/// background now that the sidebar isn't a native `List` anymore.
-private struct SidebarNavRow: View {
-    let title: String
-    let symbol: String
-    let isActive: Bool
+/// One half of the joined "New server" button: round on the outside, small corners where the halves meet.
+private struct NewServerPart<L: View>: View {
+    let left: Bool
     let action: () -> Void
-    @State private var hovering = false
+    @ViewBuilder var label: () -> L
 
     var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(isActive ? CPColor.accent : CPColor.ink)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .cpTap(hoverScale: 1.0, shake: false)
-        .background(isActive ? CPColor.surface3 : (hovering ? CPColor.surface2 : .clear))
-        .clipShape(RoundedRectangle(cornerRadius: CPRadius.sm, style: .continuous))
-        .onHover { hovering = $0 }
+        Button(action: action) { Self.face(left: left, content: label) }.cpPlain(corners: .init(left: left ? 20 : 6, right: left ? 6 : 20))
     }
+
+    static func face(left: Bool, @ViewBuilder content: () -> L) -> some View { NewServerFace(left: left, content: content()) }
 }
 
-/// One row in the server sidebar — its own top-level `View` type (not an
-/// inline closure) so it can carry its own player-count polling without
-/// re-running for every row on every sidebar redraw. Matches the "1/20"
-/// badge the real Tauri sidebar shows for a running server, which this
-/// native build had no counterpart for.
-private struct SidebarServerRow: View {
-    let server: ServerRecord
-    let statusColor: Color
-    let isSelected: Bool
-    @Environment(ProcessManager.self) private var processes
-
-    @State private var playerCount: (online: Int, max: Int)?
+private struct NewServerFace<L: View>: View {
+    let left: Bool
+    let content: L
     @State private var hovering = false
 
-    private var isRunning: Bool { processes.isRunning(server.id) }
-
     var body: some View {
-        HStack(spacing: 8) {
-            StatusMarker(color: statusColor, lit: statusColor == CPColor.ok)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(server.name)
-                    .font(CPFont.display(13, weight: .medium))
-                    .foregroundStyle(CPColor.ink)
-                HStack(spacing: 4) {
-                    Text(server.serverType.label)
-                    if let v = server.mcVersion {
-                        Text("·")
-                        Text(v).font(.system(.caption, design: .monospaced))
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(CPColor.inkFaint)
-            }
-            Spacer()
-            if isRunning, let playerCount {
-                Label("\(playerCount.online)/\(playerCount.max)", systemImage: "person.2.fill")
-                    .font(.caption2)
-                    .foregroundStyle(CPColor.inkFaint)
-                    .labelStyle(.titleAndIcon)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(isSelected ? CPColor.surface3 : (hovering ? CPColor.surface2 : .clear))
-        .clipShape(RoundedRectangle(cornerRadius: CPRadius.sm, style: .continuous))
-        .onHover { hovering = $0 }
-        .task(id: "\(server.id)-\(isRunning)") {
-            guard isRunning, !server.serverType.isBedrock else { playerCount = nil; return }
-            await pollPlayers()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(6))
-                if Task.isCancelled { return }
-                await pollPlayers()
-            }
-        }
-    }
-
-    private func pollPlayers() async {
-        if let result = try? await RconService.shared.players(record: server) {
-            playerCount = (result.online, result.max)
-        }
+        let shape = UnevenRoundedRectangle(cornerRadii: .init(left: left ? 20 : 6, right: left ? 6 : 20), style: .circular)
+        content
+            .foregroundStyle(CPColor.onAccent)
+            .frame(maxWidth: left ? .infinity : nil).frame(width: left ? nil : 42, height: CPControl.height)
+            .background(hovering ? CPColor.accentHover : CPColor.accent, in: shape)
+            .contentShape(shape)
+            .onHover { hovering = $0 }
+            .animation(CPMotion.hover, value: hovering)
     }
 }
 

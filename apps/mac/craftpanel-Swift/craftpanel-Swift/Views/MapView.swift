@@ -41,15 +41,14 @@ struct MapView: View {
             } else {
                 VStack(spacing: 12) {
                     ProgressView()
-                    Text("Starting the map…").font(.system(size: 13, weight: .semibold)).foregroundStyle(CPColor.ink)
+                    Text("Starting the map…").font(CPFont.body(.semibold)).foregroundStyle(CPColor.ink)
                     Text("The first render of a big world can take a few minutes; the map fills in as it goes.")
-                        .font(.system(size: 12)).foregroundStyle(CPColor.inkFaint).multilineTextAlignment(.center)
+                        .font(CPFont.caption()).foregroundStyle(CPColor.inkFaint).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: 360).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CPColor.bg)
         .task(id: runtime.isRunning) { await poll() }
     }
 
@@ -60,7 +59,7 @@ struct MapView: View {
             Text(server.serverType.isBedrock
                  ? "Bedrock servers can't run BlueMap."
                  : "Vanilla servers can't load add-ons. Switch this server to Paper or Fabric with **Change Version** in the ⋯ menu — your world stays — and the live map becomes available.")
-                .font(.system(size: 13)).foregroundStyle(CPColor.inkDim)
+                .font(CPFont.body()).foregroundStyle(CPColor.inkDim)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -68,28 +67,28 @@ struct MapView: View {
     private var installCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
-                Image(systemName: "map.fill").font(.system(size: 28)).foregroundStyle(CPColor.accent)
+                Image(icon: "map").font(CPIcon.hero()).foregroundStyle(CPColor.accentSoft)
                     .frame(width: 56, height: 56)
                     .background(CPColor.accentMuted, in: RoundedRectangle(cornerRadius: CPRadius.lg))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("A live map of your world").font(CPFont.display(20)).foregroundStyle(CPColor.ink)
-                    Text("Powered by BlueMap — free and open source.").font(.system(size: 12)).foregroundStyle(CPColor.inkFaint)
+                    Text("A live map of your world").font(CPFont.section()).foregroundStyle(CPColor.ink)
+                    Text("Powered by BlueMap — free and open source.").font(CPFont.caption()).foregroundStyle(CPColor.inkFaint)
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
                 feature("cube", "3D and flat views you can fly around")
-                feature("globe.europe.africa", "Overworld, Nether and End — switch in the map")
-                feature("person.2", "See where everyone is, live")
+                feature("globe", "Overworld, Nether and End — switch in the map")
+                feature("users", "See where everyone is, live")
                 feature("wifi", "Friends on your network can open it in a browser")
             }
             consentText
             if let error { CPBanner(tone: .bad, message: error) }
             HStack {
-                if let busy { ProgressView().controlSize(.small); Text(busy).font(.system(size: 12)).foregroundStyle(CPColor.inkDim) }
+                if let busy { Text(busy).font(CPFont.caption()).foregroundStyle(CPColor.inkDim) }
                 Spacer()
                 Button("Install BlueMap") { Task { await install() } }
-                    .cpButton(.primary)
-                    .disabled(!agreed || busy != nil)
+                    .cpButton(.primary, busy: busy != nil)
+                    .disabled(!agreed)
             }
         }
         .padding(20)
@@ -102,17 +101,17 @@ struct MapView: View {
     private var consentText: some View {
         Toggle(isOn: $agreed) {
             Text("BlueMap downloads Minecraft's textures from Mojang once, to draw the map. I own Minecraft: Java Edition and accept [Mojang's EULA](https://www.minecraft.net/eula).")
-                .font(.system(size: 12)).foregroundStyle(CPColor.inkDim)
+                .font(CPFont.caption()).foregroundStyle(CPColor.inkDim)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .toggleStyle(.checkbox)
+        .toggleStyle(.cpCheck)
     }
 
     private var consentCard: some View {
         SettingsCard(title: "One more step", symbol: "map") {
             VStack(alignment: .leading, spacing: 12) {
                 Text("BlueMap is installed but hasn't been allowed to download the textures it needs.")
-                    .font(.system(size: 13)).foregroundStyle(CPColor.inkDim)
+                    .font(CPFont.body()).foregroundStyle(CPColor.inkDim)
                 consentText
                 if let error { CPBanner(tone: .bad, message: error) }
                 Button("Allow and turn on the map") { Task { await giveConsent() } }
@@ -123,14 +122,14 @@ struct MapView: View {
     }
 
     private var restartCard: some View {
-        SettingsCard(title: "Restart to turn on the map", symbol: "arrow.clockwise") {
+        SettingsCard(title: "Restart to turn on the map", symbol: "rotate") {
             VStack(alignment: .leading, spacing: 12) {
                 Text("BlueMap is installed. The server needs a restart to load it — players online will be disconnected briefly.")
-                    .font(.system(size: 13)).foregroundStyle(CPColor.inkDim)
+                    .font(CPFont.body()).foregroundStyle(CPColor.inkDim)
                 HStack {
-                    if let busy { ProgressView().controlSize(.small); Text(busy).font(.system(size: 12)) }
+                    if let busy { Text(busy).font(CPFont.caption()) }
                     Spacer()
-                    Button("Restart now") { Task { await restart() } }.cpButton(.primary).disabled(busy != nil)
+                    Button("Restart now") { Task { await restart() } }.cpButton(.primary, busy: busy != nil)
                 }
             }
         }
@@ -141,20 +140,20 @@ struct MapView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Circle().fill(CPColor.ok).frame(width: 7, height: 7)
-                Text("Live").font(.system(size: 12, weight: .semibold))
+                Text("Live").font(CPFont.caption(.semibold))
                 if let lan = NetworkInfo.lanIP() {
                     let link = "http://\(lan):\(port)"
-                    Text("Friends on your network: \(link)").font(.system(size: 11.5, design: .monospaced)).foregroundStyle(CPColor.inkFaint)
+                    Text("Friends on your network: \(link)").font(CPFont.mono(11)).foregroundStyle(CPColor.inkFaint)
                         .textSelection(.enabled)
                     Button { Toasts.shared.copy(link, what: "Map link") } label: {
-                        Image(systemName: "doc.on.doc")
+                        Image(icon: "copy")
                     }
-                    .cpButton(.quiet, size: .sm).help("Copy link")
+                    .cpButton(.secondary, size: .sm).help("Copy link")
                 }
                 Spacer()
-                Button { reloadToken += 1 } label: { Label("Reload", systemImage: "arrow.clockwise") }.cpButton(.ghost, size: .sm)
-                Button { NSWorkspace.shared.open(BlueMap.localURL(port: port)) } label: { Label("Open in browser", systemImage: "safari") }
-                    .cpButton(.ghost, size: .sm)
+                Button { reloadToken += 1 } label: { Label("Reload", icon: "refresh") }.cpButton(.secondary, size: .sm)
+                Button { NSWorkspace.shared.open(BlueMap.localURL(port: port)) } label: { Label("Open in browser", icon: "external-link") }
+                    .cpButton(.secondary, size: .sm)
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
             Divider()
@@ -163,8 +162,8 @@ struct MapView: View {
     }
 
     private func feature(_ symbol: String, _ text: String) -> some View {
-        Label { Text(text).font(.system(size: 13)).foregroundStyle(CPColor.ink) } icon: {
-            Image(systemName: symbol).foregroundStyle(CPColor.accent).frame(width: 20)
+        Label { Text(text).font(CPFont.body()).foregroundStyle(CPColor.ink) } icon: {
+            Image(icon: symbol).foregroundStyle(CPColor.accentSoft).frame(width: 20)
         }
     }
 

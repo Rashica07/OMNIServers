@@ -13,10 +13,8 @@ final class AppRouter {
         case server(UUID, ServerSection?)
     }
 
-    var showCreate = false
-    /// Open the create wizard straight in "modpack" mode.
-    var createAsModpack = false
-    var showQuickStart = false
+    /// The "New server" window, and where in it to begin.
+    var creating: CreateModel.Start?
     var showAddFolder = false
     var showPalette = false
     var showHelp = false

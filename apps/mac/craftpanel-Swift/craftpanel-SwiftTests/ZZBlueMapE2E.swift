@@ -12,7 +12,7 @@ final class ZZBlueMapE2E: XCTestCase {
         let mc = "26.2"
         let java = try XCTUnwrap(JavaProbe.autoResolve(javaPath: "java", mcVersion: mc))
         let created = try await Provisioner.create(CreateSpec(loader: .fabric, mcVersion: mc, loaderVersion: nil, dir: dir, name: "E2E",
-                                                             ramMB: 2048, javaPath: java)) { _ in }
+                                                             ramMB: 2048, javaPath: java), eulaAccepted: true) { _ in }    // CP_E2E is only set by somebody who accepts it
         Provisioner.applyStartingSettings(dir: dir, bedrock: false, port: Provisioner.pickFreePort(taken: [25565]),
                                           seed: nil, gamemode: nil, difficulty: nil, motd: nil, maxPlayers: nil)
         let port = BlueMap.pickPort(otherServers: [])

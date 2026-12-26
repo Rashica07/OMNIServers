@@ -99,22 +99,18 @@ struct craftpanel_SwiftApp: App {
             Group {
                 if isRunningUnitTests {
                     Color.clear
-                } else if unlocked {
-                    ServerListView()
-                        .environment(processes)
-                        .overlay(alignment: .topTrailing) { ToastOverlay() }
                 } else {
-                    LockScreenView { unlocked = true }
+                    LockGate(unlocked: unlocked) { unlocked = true } content: {
+                        ServerListView()
+                            .environment(processes)
+                    }
                 }
             }
-                // Re-render everything when the theme changes: CPColor reads
-                // the active palette, so a new identity picks it up.
-                .id(themes.theme)
-                .preferredColorScheme(themes.theme.palette.isLight ? .light : .dark)
+                .preferredColorScheme(themes.theme == .light ? .light : .dark)
                 .tint(CPColor.accent)
-                .buttonStyle(CPButtonStyle.appDefault)
-                .background(CPColor.bg)
-                .background(WindowChrome())
+                .font(CPFont.text(13))
+                .cpControls()
+                .background(CPBackdrop())
                 .frame(minWidth: 900, minHeight: 600)
                 .task {
                     guard !isRunningUnitTests else { return }
@@ -144,12 +140,13 @@ struct craftpanel_SwiftApp: App {
 
         // Standard macOS Settings window — ⌘, from anywhere.
         Settings {
-            AppSettingsView(showsHeader: false)
-                .buttonStyle(CPButtonStyle.appDefault)
-                .id(themes.theme)
-                .preferredColorScheme(themes.theme.palette.isLight ? .light : .dark)
+            LockGate(unlocked: unlocked) { unlocked = true } content: { AppSettingsView(showsHeader: false) }
+                .cpControls()
+                .preferredColorScheme(themes.theme == .light ? .light : .dark)
                 .tint(CPColor.accent)
+                .font(CPFont.text(13))
                 .frame(width: 720, height: 620)
+                .background(CPColor.solid)
                 .environment(processes)
                 .modelContainer(sharedModelContainer)
         }

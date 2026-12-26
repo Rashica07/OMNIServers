@@ -41,6 +41,7 @@ struct AddonsView: View {
     @State private var installedList: [InstalledEntry] = []
     @State private var cfInstalledList: [CurseForgeInstalledEntry] = []
     @State private var busyIDs: Set<String> = []
+    @State private var ask: CPAsk?
     @State private var errorText: String?
 
     private var effectiveSource: Source { kind == .mod ? source : .modrinth }
@@ -61,6 +62,7 @@ struct AddonsView: View {
         }
         .navigationTitle("Add-ons")
         .task(id: server.id) { reloadInstalled() }
+        .cpAsk($ask)
         .onAppear {
             if server.serverType == .vanilla, kind == .mod { kind = .datapack }
             if let initialQuery, !initialQuery.isEmpty { query = initialQuery }
@@ -71,26 +73,16 @@ struct AddonsView: View {
 
     private var browseTab: some View {
         VStack(spacing: 0) {
-            HStack {
-                CPSegmentedPicker(selection: $kind, labels: availableKinds.map { ($0, $0.label) })
-                if kind == .mod {
-                    CPSegmentedPicker(selection: $source, labels: Source.allCases.map { ($0, $0.rawValue) })
-                }
-            }
-            .padding([.horizontal, .top], 10)
+            CPSegmentedPicker(selection: $kind, labels: availableKinds.map { ($0, $0.label) })
+                .padding([.horizontal, .top], 10)
 
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(CPColor.inkFaint)
-                TextField("Search \(effectiveSource == .modrinth ? "Modrinth" : "CurseForge")", text: $query)
-                    .textFieldStyle(.plain).font(.system(size: 13))
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(CPColor.inkFaint) }
-                        .buttonStyle(.plain)
+            // Where to search belongs beside what to search for.
+            HStack(spacing: 10) {
+                if kind == .mod {
+                    CPSegmentedPicker(selection: $source, labels: Source.allCases.map { ($0, $0.rawValue) }).frame(width: 230)
                 }
+                CPSearchField(prompt: "Search \(effectiveSource == .modrinth ? "Modrinth" : "CurseForge")", text: $query)
             }
-            .padding(.horizontal, 12).frame(height: 36)
-            .background(CPColor.surface2, in: RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.line))
             .padding(.horizontal, 10).padding(.top, 8)
 
             if kind == .resourcepack {
@@ -103,24 +95,20 @@ struct AddonsView: View {
                     .padding(.horizontal, 10).padding(.top, 8)
             }
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if searching {
-                        CPStateBlock(state: .loading, title: "Searching…")
-                    } else if hits.isEmpty {
-                        CPStateBlock(state: .empty, title: query.isEmpty ? "Search for \(kind.label.lowercased())." : "No results.")
-                    } else {
-                        ForEach(hits) { hit in
-                            HitRow(
-                                hit: hit, busy: busyIDs.contains(hit.id),
-                                onInstall: { Task { await install(hit) } }
-                            )
-                        }
+            CPPage {
+                if searching {
+                    CPStateBlock(state: .loading, title: "Searching…")
+                } else if hits.isEmpty {
+                    CPStateBlock(state: .empty, title: query.isEmpty ? "Search for \(kind.label.lowercased())." : "No results.")
+                } else {
+                    ForEach(hits) { hit in
+                        HitRow(
+                            hit: hit, busy: busyIDs.contains(hit.id),
+                            onInstall: { Task { await install(hit) } }
+                        )
                     }
                 }
-                .padding(10)
             }
-            .background(CPColor.bg)
         }
         .task(id: "\(kind.rawValue)-\(effectiveSource.rawValue)-\(server.id)") { await search() }
         .onChange(of: query) {
@@ -201,32 +189,30 @@ struct AddonsView: View {
     }
 
     private var installedTab: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                if let errorText {
-                    CPBanner(tone: .warn, message: errorText)
-                }
-                if installedRows.isEmpty {
-                    CPStateBlock(state: .empty, title: "Nothing installed yet.")
-                } else {
-                    ForEach(installedRows) { row in
-                        InstalledRow(
-                            row: row, busy: busyIDs.contains(row.id),
-                            onUpdate: { Task { await update(row) } },
-                            onRemove: { Task { await remove(row) } }
-                        )
-                    }
+        CPPage {
+            if let errorText {
+                CPBanner(tone: .warn, message: errorText)
+            }
+            if installedRows.isEmpty {
+                CPStateBlock(state: .empty, title: "Nothing installed yet.")
+            } else {
+                ForEach(installedRows) { row in
+                    InstalledRow(
+                        row: row, busy: busyIDs.contains(row.id),
+                        onUpdate: { Task { await update(row) } },
+                        onRemove: { ask = CPAsk(question: .removeAddon(row.title)) { Task { await remove(row) } } }
+                    )
+                    .transition(.opacity)
                 }
             }
-            .padding(10)
         }
-        .background(CPColor.bg)
+        .cpListMotion(installedRows.map(\.id))
         .toolbar {
             ToolbarItem {
                 Button {
                     Task { await checkUpdates() }
                 } label: {
-                    Label("Check for Updates", systemImage: "arrow.clockwise")
+                    Label("Check for Updates", icon: "refresh")
                 }
             }
         }
@@ -364,22 +350,22 @@ private struct HitRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(hit.title).font(.callout.weight(.medium))
+                    Text(hit.title).font(CPFont.caption(.medium))
                     if !hit.compatible {
-                        Text("No build for your MC version").font(.caption2).foregroundStyle(CPColor.warn)
+                        Text("No build for your MC version").font(CPFont.tiny()).foregroundStyle(CPColor.warn)
                     }
                 }
-                Text(hit.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                Text("\(hit.downloads.formatted()) downloads").font(.caption2).foregroundStyle(.tertiary)
+                Text(hit.description).font(CPFont.tiny()).foregroundStyle(CPColor.inkDim).lineLimit(2)
+                Text("\(hit.downloads.formatted()) downloads").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             }
             Spacer()
             if hit.projectType == "resourcepack" {
                 // A resource pack is a visual choice: show real screenshots.
-                Button("Preview") { showGallery = true }.cpButton(.ghost, size: .sm)
+                Button("Preview") { showGallery = true }.cpButton(.secondary, size: .sm)
                     .popover(isPresented: $showGallery) { GalleryPopover(projectID: hit.id) }
             }
             if hit.installed {
-                Text("Installed").font(.caption).foregroundStyle(.secondary)
+                Text("Installed").font(CPFont.tiny()).foregroundStyle(CPColor.inkDim)
             } else if busy {
                 ProgressView().controlSize(.small)
             } else {
@@ -391,7 +377,7 @@ private struct HitRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(CPColor.surface)
+        .background(CPColor.surface2)
         .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.lineSoft, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
         .opacity(hit.compatible || hit.installed ? 1 : 0.55)
@@ -417,18 +403,18 @@ private struct ResourcePackCard: View {
     @State private var errorText: String?
 
     var body: some View {
-        SettingsCard(title: "Resource pack", symbol: "photo",
+        SettingsCard(title: "Resource pack", symbol: "image",
                      description: "A pack every player is offered (or required to accept) on join. You host the .zip — OMNIServers just downloads it once to hash it. Or pick one below.") {
             if let config, !config.url.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(config.url)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(CPFont.mono(11))
                         .lineLimit(1).truncationMode(.middle)
                     Text("sha1 \(config.sha1)")
-                        .font(.system(.caption2, design: .monospaced))
+                        .font(CPFont.mono(11))
                         .foregroundStyle(CPColor.inkFaint)
                     Text(config.required ? "Required to join" : "Optional")
-                        .font(.caption2).foregroundStyle(CPColor.inkFaint)
+                        .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 }
                 Button("Clear", action: { Task { await clear() } })
                     .cpButton(.danger, size: .sm)
@@ -437,15 +423,15 @@ private struct ResourcePackCard: View {
             }
 
             CPField(label: "Pack URL", hint: "A direct link to the .zip — not a page that links to one.") {
-                TextField("https://example.com/mypack.zip", text: $urlText)
-                    .font(.system(.caption, design: .monospaced))
-                    .textFieldStyle(.roundedBorder)
+                TextField(cp: "https://example.com/mypack.zip", text: $urlText)
+                    .font(CPFont.mono(11))
+                    .textFieldStyle(.cp)
             }
             CPField(label: "Prompt (optional)", hint: "Shown to players when asked to accept it.") {
-                TextField("This server uses a custom resource pack", text: $promptText)
-                    .textFieldStyle(.roundedBorder)
+                TextField(cp: "This server uses a custom resource pack", text: $promptText)
+                    .textFieldStyle(.cp)
             }
-            Toggle("Require the pack to join", isOn: $required).toggleStyle(.checkbox)
+            CPSwitchRow(title: "Require the pack to join", divider: false, isOn: $required)
             Button(busy ? "Downloading & hashing…" : "Set Resource Pack") {
                 Task { await setPack() }
             }
@@ -501,16 +487,16 @@ private struct InstalledRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(row.title).font(.callout.weight(.medium))
+                    Text(row.title).font(CPFont.caption(.medium))
                     if row.dependency {
-                        Text("dependency").font(.caption2).foregroundStyle(.secondary)
+                        Text("dependency").font(CPFont.tiny()).foregroundStyle(CPColor.inkDim)
                     }
                     if row.source == .curseforge {
-                        Text("CurseForge").font(.caption2).foregroundStyle(CPColor.inkFaint)
+                        Text("CurseForge").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                     }
                 }
                 if row.source == .modrinth {
-                    Text(row.versionLabel).font(.caption).foregroundStyle(.secondary)
+                    Text(row.versionLabel).font(CPFont.tiny()).foregroundStyle(CPColor.inkDim)
                 }
             }
             Spacer()
@@ -527,7 +513,7 @@ private struct InstalledRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(CPColor.surface)
+        .background(CPColor.surface2)
         .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.lineSoft, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
     }
@@ -543,7 +529,7 @@ private struct GalleryPopover: View {
         Group {
             if let urls {
                 if urls.isEmpty {
-                    Text("No screenshots published.").font(.system(size: 12)).foregroundStyle(CPColor.inkFaint).padding(20)
+                    Text("No screenshots published.").font(CPFont.caption()).foregroundStyle(CPColor.inkFaint).padding(20)
                 } else {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {

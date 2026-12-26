@@ -39,6 +39,23 @@ nonisolated enum GameServers {
         switch t { case .fivem: 30120; case .terraria: 7777; case .bedrock: 19132; default: 25565 }
     }
 
+    /// The port players use, from the server's own settings file; the usual one when it isn't there.
+    static func port(dir: URL, type: ServerType) -> UInt16 {
+        func found(_ file: String, _ line: String) -> UInt16? {
+            guard let text = try? String(contentsOf: dir.appending(path: file), encoding: .utf8),
+                  let regex = try? NSRegularExpression(pattern: line, options: [.anchorsMatchLines, .caseInsensitive]),
+                  let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), let r = Range(m.range(at: 1), in: text) else { return nil }
+            return UInt16(text[r])
+        }
+        let usual = UInt16(defaultPort(type))
+        return switch type {
+        case .terraria: found("serverconfig.txt", #"^\s*port\s*=\s*(\d+)"#) ?? usual
+        case .fivem: found("server.cfg", #"^\s*endpoint_add_tcp\s+"?[^"\s]*:(\d+)"#) ?? usual
+        case .bedrock: Properties.load(dir: dir).get("server-port").flatMap { UInt16($0) } ?? usual
+        default: NetworkInfo.port(serverDir: dir)
+        }
+    }
+
     static func stopCommand(_ t: ServerType) -> String {
         switch t { case .fivem: "quit"; case .terraria: "exit"; default: "stop" }
     }

@@ -14,6 +14,7 @@ struct WorldsView: View {
     @State private var info: WorldInfo?
     @State private var busy = false
     @State private var errorText: String?
+    @State private var ask: CPAsk?
     @State private var showingCreate = false
     @State private var renaming: World?
     @State private var renameText = ""
@@ -24,59 +25,57 @@ struct WorldsView: View {
     private var isRunning: Bool { processes.isRunning(server.id) }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if isRunning {
-                    CPBanner(tone: .info, message: "Stop the server to switch, rename, or delete worlds.")
-                }
-                if let errorText {
-                    CPBanner(tone: .bad, message: errorText)
-                }
-                Button("Create New World…", systemImage: "plus") { showingCreate = true }
-                    .cpButton(.secondary)
-                    .disabled(isRunning || busy)
+        CPPage {
+            if isRunning {
+                CPBanner(tone: .info, message: "Stop the server to switch, rename, or delete worlds.")
+            }
+            if let errorText {
+                CPBanner(tone: .bad, message: errorText)
+            }
+            Button("Create New World…", icon: "plus") { showingCreate = true }
+                .cpButton(.secondary, block: true)
+                .disabled(isRunning || busy)
 
-                SettingsCard(title: "Bring in a world", symbol: "square.and.arrow.down",
-                             description: "Copy a world folder or .zip into this server. The original stays where it is. You can also drag a world folder or .zip onto this page.") {
-                    Toggle("Use the imported world next time the server starts", isOn: $useImportedNow)
-                        .font(.caption)
-                    HStack(spacing: 8) {
-                        Button("Choose folder or .zip…") { isImporting = true }
-                            .cpButton(.primary, size: .sm).disabled(isRunning || busy)
-                        Button("Find single-player saves") { singlePlayerWorlds = WorldManager.singlePlayerWorlds() }
+            SettingsCard(title: "Bring in a world", symbol: "download",
+                         description: "Copy a world folder or .zip into this server. The original stays where it is. You can also drag a world folder or .zip onto this page.") {
+                CPSwitchRow(title: "Use the imported world next time the server starts", divider: false, isOn: $useImportedNow)
+                HStack(spacing: 8) {
+                    Button("Choose folder or .zip…") { isImporting = true }
+                        .cpButton(.primary, size: .sm).disabled(isRunning || busy)
+                    Button("Find single-player saves") { singlePlayerWorlds = WorldManager.singlePlayerWorlds() }
+                        .cpButton(.secondary, size: .sm).disabled(isRunning || busy)
+                }
+                ForEach(singlePlayerWorlds, id: \.path) { worldURL in
+                    HStack {
+                        Text(worldURL.lastPathComponent).font(CPFont.caption())
+                        Spacer()
+                        Button("Import") { Task { await importWorld(worldURL) } }
                             .cpButton(.secondary, size: .sm).disabled(isRunning || busy)
-                    }
-                    ForEach(singlePlayerWorlds, id: \.path) { worldURL in
-                        HStack {
-                            Text(worldURL.lastPathComponent).font(.callout)
-                            Spacer()
-                            Button("Import") { Task { await importWorld(worldURL) } }
-                                .cpButton(.secondary, size: .sm).disabled(isRunning || busy)
-                        }
-                    }
-                }
-
-                if (info?.worlds ?? []).isEmpty {
-                    CPStateBlock(state: .empty, title: "No worlds found.", compact: true)
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(info?.worlds ?? []) { world in
-                            WorldRow(
-                                world: world, disabled: isRunning || busy,
-                                onSwitch: { Task { await switchTo(world.name) } },
-                                onRename: { renaming = world; renameText = world.name },
-                                onDelete: { Task { await delete(world.name) } },
-                                onExport: { export(world.name) }
-                            )
-                        }
                     }
                 }
             }
-            .padding(14)
+
+            if info == nil {
+                CPSkeleton(rows: 2)
+            } else if (info?.worlds ?? []).isEmpty {
+                CPStateBlock(state: .empty, title: "No worlds found.", compact: true)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(info?.worlds ?? []) { world in
+                        WorldRow(
+                            world: world, disabled: isRunning || busy,
+                            onSwitch: { Task { await switchTo(world.name) } },
+                            onRename: { renaming = world; renameText = world.name },
+                            onDelete: { ask = CPAsk(question: .deleteWorld(world.name)) { Task { await delete(world.name) } } },
+                            onExport: { export(world.name) }
+                        )
+                    }
+                }
+            }
         }
-        .background(CPColor.bg)
         .navigationTitle("Worlds")
         .task(id: server.id) { reload() }
+        .cpAsk($ask)
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.folder, .zip], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first { Task { await importWorld(url) } }
             if case .failure(let error) = result { errorText = error.localizedDescription }
@@ -203,12 +202,13 @@ private struct WorldRow: View {
     let onExport: () -> Void
 
     var body: some View {
-        HStack {
+        // The buttons stand under the name and share the row: beside it they were cramped on a small window.
+        VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(world.name).font(.callout.weight(.medium))
+                    Text(world.name).font(CPFont.caption(.medium))
                     if world.active {
-                        Text("Active").font(.caption2.weight(.medium))
+                        Text("Active").font(CPFont.tiny(.medium))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(CPColor.ok.opacity(0.2), in: Capsule())
                     }
@@ -218,19 +218,21 @@ private struct WorldRow: View {
                     if world.hasNether { Text("· Nether") }
                     if world.hasEnd { Text("· End") }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(CPFont.tiny()).foregroundStyle(CPColor.inkDim)
             }
-            Spacer()
-            Button("Export", action: onExport).cpButton(.ghost, size: .sm).disabled(disabled)
-            if !world.active {
-                Button("Switch To", action: onSwitch).cpButton(.secondary, size: .sm).disabled(disabled)
-                Button("Rename", action: onRename).cpButton(.ghost, size: .sm).disabled(disabled)
-                Button("Delete", action: onDelete).cpButton(.danger, size: .sm).disabled(disabled)
+            HStack(spacing: 8) {
+                Button("Export", action: onExport).cpButton(.secondary, size: .sm, block: true).disabled(disabled)
+                if !world.active {
+                    Button("Switch to", action: onSwitch).cpButton(.secondary, size: .sm, block: true).disabled(disabled)
+                    Button("Rename", action: onRename).cpButton(.secondary, size: .sm, block: true).disabled(disabled)
+                    Button("Delete", action: onDelete).cpButton(.danger, size: .sm, block: true).disabled(disabled)
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(CPColor.surface)
+        .background(CPColor.surface2)
         .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.lineSoft, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
     }
@@ -246,15 +248,15 @@ private struct CreateWorldSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 CPField(label: "World name") {
-                    TextField("world-2", text: $name).textFieldStyle(.roundedBorder)
+                    TextField(cp: "world-2", text: $name).textFieldStyle(.cp)
                 }
                 CPField(label: "Seed", hint: "Leave blank for a random one.") {
-                    TextField("Seed (optional)", text: $seed).textFieldStyle(.roundedBorder)
+                    TextField(cp: "Seed (optional)", text: $seed).textFieldStyle(.cp)
                 }
                 Spacer()
             }
             .padding(16)
-            .background(CPColor.bg)
+            .background(CPColor.solid)
             .navigationTitle("New World")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -279,12 +281,12 @@ private struct RenameWorldSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 CPField(label: "New name") {
-                    TextField("New name", text: $text).textFieldStyle(.roundedBorder)
+                    TextField(cp: "New name", text: $text).textFieldStyle(.cp)
                 }
                 Spacer()
             }
             .padding(16)
-            .background(CPColor.bg)
+            .background(CPColor.solid)
             .navigationTitle("Rename \(originalName)")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

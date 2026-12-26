@@ -28,22 +28,22 @@ struct PortRulesCard: View {
     }
 
     var body: some View {
-        SettingsCard(title: "Port rules", symbol: "network.badge.shield.half.filled",
+        SettingsCard(title: "Port rules", symbol: "shield",
                      description: "Pick what this server needs open. OMNIServers checks for clashes and gives you a message to send to whoever runs your router.") {
             VStack(alignment: .leading, spacing: 10) {
                 chips
                 if let p = presets.first(where: { $0.id == presetID }), !p.note.isEmpty {
-                    Text(p.note).font(.caption).foregroundStyle(CPColor.inkFaint)
+                    Text(p.note).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 }
                 ForEach(rules.indices, id: \.self) { i in row(i) }
                 HStack(spacing: 8) {
-                    Button { rules.append(PortRule(proto: .tcp, port: 25565)) } label: { Label("Add port", systemImage: "plus") }
+                    Button { rules.append(PortRule(proto: .tcp, port: 25565)) } label: { Label("Add port", icon: "plus") }
                     Spacer()
                     Button(copied ? "Copied" : "Copy request") { copyRequest() }.disabled(rules.isEmpty || issues.contains { $0.level == .error })
                 }
                 ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
-                    Label(issue.message, systemImage: issue.level == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(issue.level == .error ? CPColor.bad : CPColor.warn)
+                    Label(issue.message, icon: issue.level == .error ? "alert-octagon" : "alert")
+                        .font(CPFont.tiny()).foregroundStyle(issue.level == .error ? CPColor.bad : CPColor.warn)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 saveRow
@@ -63,35 +63,53 @@ struct PortRulesCard: View {
         PortRules.builtIn.first { $0.id == (server.serverType == .bedrock ? "minecraft-bedrock" : "minecraft-java") } ?? PortRules.builtIn[0]
     }
 
+    /// The preset buttons as even rows of at most three: in one row of eight their names were cut off
+    /// ("Minecr…" twice). Every row fills the width.
+    static func rows<T>(_ items: [T], most: Int = 3) -> [[T]] {
+        guard !items.isEmpty else { return [] }
+        let count = (items.count + most - 1) / most
+        var start = 0
+        return (0..<count).map { row in
+            let size = items.count / count + (row < items.count % count ? 1 : 0)
+            defer { start += size }
+            return Array(items[start..<start + size])
+        }
+    }
+
     private var chips: some View {
-        HStack(spacing: 6) {
-            ForEach(presets) { p in
-                Button { choose(p) } label: {
-                    let on = presetID == p.id
-                    Text(p.name).font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6)
-                        .background(on ? CPColor.accentMuted : CPColor.surface3, in: RoundedRectangle(cornerRadius: CPRadius.sm, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: CPRadius.sm, style: .continuous).strokeBorder(on ? CPColor.accent.opacity(0.7) : .clear, lineWidth: 1))
-                        .foregroundStyle(on ? CPColor.accentSoft : CPColor.inkDim)
-                }.buttonStyle(.plain)
+        VStack(spacing: 6) {
+            ForEach(Array(Self.rows(presets).enumerated()), id: \.offset) { _, line in
+                HStack(spacing: 6) {
+                    ForEach(line) { chip($0) }
+                }.fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
+    private func chip(_ p: PortPreset) -> some View {
+        Button { choose(p) } label: {
+            let on = presetID == p.id
+            Text(p.name).font(CPFont.caption(on ? .semibold : .medium)).lineLimit(2).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.vertical, 6).padding(.horizontal, 6)
+                .background(on ? CPColor.accentMuted : CPColor.surface3, in: RoundedRectangle(cornerRadius: CPRadius.sm, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: CPRadius.sm, style: .continuous).strokeBorder(on ? CPColor.accent.opacity(0.7) : .clear, lineWidth: 1))
+                .foregroundStyle(on ? CPColor.accentSoft : CPColor.inkDim)
+        }.cpPlain()
+    }
+
     private func row(_ i: Int) -> some View {
         HStack(spacing: 8) {
-            Picker("", selection: $rules[i].proto) {
-                ForEach(PortProtocol.allCases, id: \.self) { Text($0.label).tag($0) }
-            }.labelsHidden().frame(width: 110)
+            CPSelect(label: "Protocol", selection: $rules[i].proto, options: PortProtocol.allCases.map { ($0, $0.label) }, small: true).frame(width: 120)
             TextField("Port", value: $rules[i].port, format: .number.grouping(.never))
-                .textFieldStyle(.roundedBorder).font(.system(.body, design: .monospaced)).frame(width: 80)
-            TextField("Label", text: $rules[i].label).textFieldStyle(.roundedBorder)
-            Button(role: .destructive) { rules.remove(at: i) } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                .controlSize(.small).font(CPFont.mono(13)).frame(width: 84)
+            TextField(cp: "Label", text: $rules[i].label).controlSize(.small)
+            IconButton(icon: "trash", size: 28, help: "Remove this rule") { rules.remove(at: i) }
         }
     }
 
     private var saveRow: some View {
         HStack(spacing: 8) {
-            TextField("Name this set to reuse it", text: $newName).textFieldStyle(.roundedBorder)
+            TextField(cp: "Name this set to reuse it", text: $newName).textFieldStyle(.cp)
             Button("Save preset") { saveCurrent() }
                 .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || rules.isEmpty)
             if let p = saved.first(where: { $0.id == presetID }) {

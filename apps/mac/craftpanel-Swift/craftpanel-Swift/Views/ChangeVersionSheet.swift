@@ -15,40 +15,28 @@ struct ChangeVersionSheet: View {
     @State private var error: String?
 
     private let loaders: [Loader] = [.vanilla, .paper, .fabric]
+    /// Where the versions come from. Tests give their own, so a picture asks nobody on the internet.
+    static var listVersions: (Loader) async throws -> [VersionInfo] = { try await Provisioner.listVersions($0) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Change version / loader").font(CPFont.display(18))
-            Text("Replaces only the server jar. Your world, mods, plugins and settings stay. A backup is taken first.")
-                .font(.system(size: 12)).foregroundStyle(CPColor.inkDim)
+        CPWindow(title: WindowWords.changeTitle, line: WindowWords.changeLine, error: error,
+                 verb: WindowWords.changeVerb, busy: working, ready: version != nil && !loading, action: { Task { await run() } }) {
             CPSegmentedPicker(selection: $loader, labels: loaders.map { ($0, $0.label) })
+                .disabled(working)
             CPField(label: "Minecraft version") {
                 if loading {
-                    ProgressView().controlSize(.small)
+                    CPSkeleton(rows: 1)
                 } else {
-                    Picker("", selection: $version) {
-                        ForEach(versions.filter { $0.kind == "release" }.prefix(60)) { v in
-                            Text(v.id).tag(Optional(v.id))
-                        }
-                    }
-                    .labelsHidden()
+                    CPSelect(label: "Minecraft version", selection: $version,
+                             options: versions.filter { $0.kind == "release" }.prefix(60).map { (Optional($0.id), $0.id) })
+                        .disabled(working)
                 }
             }
             if let v = version, let mc = server.mcVersion, compare(v, mc) < 0 {
                 CPBanner(tone: .warn, message: "Going back from \(mc) to \(v) can corrupt a world that was already opened in the newer version. Keep the backup.")
             }
-            if let progress { Text(progress).font(.system(size: 11)).foregroundStyle(CPColor.inkFaint) }
-            if let error { CPBanner(tone: .bad, message: error) }
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.cpButton(.ghost).disabled(working)
-                Button(working ? "Working…" : "Change") { Task { await run() } }
-                    .cpButton(.primary).disabled(working || version == nil)
-            }
+            if let progress, working { Text(progress).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint) }
         }
-        .padding(24)
-        .frame(width: 460)
-        .background(CPColor.surface)
         .task(id: loader) { await load() }
         .onAppear {
             if let l = Loader(rawValue: server.serverType.rawValue), loaders.contains(l) { loader = l }
@@ -59,7 +47,7 @@ struct ChangeVersionSheet: View {
         loading = true; error = nil
         defer { loading = false }
         do {
-            versions = try await Provisioner.listVersions(loader)
+            versions = try await ChangeVersionSheet.listVersions(loader)
             version = versions.first(where: { $0.id == server.mcVersion })?.id ?? versions.first(where: { $0.kind == "release" })?.id
         } catch { self.error = error.localizedDescription }
     }

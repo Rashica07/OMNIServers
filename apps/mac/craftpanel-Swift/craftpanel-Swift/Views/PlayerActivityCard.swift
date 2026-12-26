@@ -15,7 +15,7 @@ struct PlayerActivityCard: View {
     private var root: URL { URL(fileURLWithPath: server.path) }
 
     var body: some View {
-        SettingsCard(title: "Player activity", symbol: "waveform.path.ecg",
+        SettingsCard(title: "Player activity", symbol: "activity",
                      description: "How many were on at once — spot your peak hours.") {
             CPSegmentedPicker(selection: $range, labels: HistoryRange.allCases.map { ($0, $0.label) })
                 .frame(maxWidth: 220)

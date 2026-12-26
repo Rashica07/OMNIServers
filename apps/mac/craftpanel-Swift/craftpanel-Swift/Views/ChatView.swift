@@ -15,12 +15,9 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             onlineStrip
-            Divider()
             messages
-            Divider()
             composer
         }
-        .background(CPColor.surface)
         .task { await runtime.loadChatHistory(serverDir: URL(fileURLWithPath: server.path)) }
     }
 
@@ -28,15 +25,15 @@ struct ChatView: View {
 
     private var onlineStrip: some View {
         HStack(spacing: 10) {
-            Circle().fill(runtime.isRunning ? CPColor.ok : CPColor.inkGhost).frame(width: 7, height: 7)
+            StatusMarker(color: runtime.isRunning ? CPColor.ok : CPColor.inkGhost, lit: runtime.isRunning, size: 8)
             Text(runtime.isRunning ? "\(runtime.online.count) online" : "Server offline")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(CPColor.ink)
+                .font(CPFont.text(12, weight: .semibold)).foregroundStyle(CPColor.ink)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(runtime.isRunning ? runtime.online : [], id: \.self) { name in
                         HStack(spacing: 5) {
                             PlayerAvatar(name: name, size: 16)
-                            Text(name).font(.system(size: 11.5)).foregroundStyle(CPColor.inkDim)
+                            Text(name).font(CPFont.text(11.5)).foregroundStyle(CPColor.inkDim)
                         }
                         .padding(.leading, 3).padding(.trailing, 8).padding(.vertical, 3)
                         .background(CPColor.surface3, in: Capsule())
@@ -44,7 +41,8 @@ struct ChatView: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 9)
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+        .frame(minHeight: 64)
     }
 
     // MARK: - Messages
@@ -54,7 +52,7 @@ struct ChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if runtime.chat.isEmpty {
-                        CPEmptyState(icon: "bubble.left.and.bubble.right", title: "No chat yet",
+                        CPEmptyState(icon: "message-circle", title: "No chat yet",
                                      message: "Messages, joins and advancements from this server show up here live.", compact: true)
                             .padding(.top, 40)
                     }
@@ -64,7 +62,7 @@ struct ChatView: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
             }
-            .background(CPColor.console)
+            .consoleWell()
             .onScrollGeometryChange(for: ScrollFollow.self) { geo in
                 ScrollFollow(offsetY: geo.contentOffset.y,
                              nearBottom: geo.contentOffset.y + geo.containerSize.height >= geo.contentSize.height - 40)
@@ -77,11 +75,11 @@ struct ChatView: View {
             .onAppear { if let id = runtime.chat.last?.id { proxy.scrollTo(id, anchor: .bottom) } }
             .overlay(alignment: .bottomTrailing) {
                 if !follow {
-                    Button {
+                    JumpToLatest {
                         follow = true
                         if let id = runtime.chat.last?.id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
-                    } label: { Label("Jump to latest", systemImage: "arrow.down.to.line") }
-                    .cpButton(.primary, size: .sm).padding(10)
+                    }
+                    .padding(.trailing, 26).padding(.bottom, 10)
                 }
             }
         }
@@ -90,23 +88,21 @@ struct ChatView: View {
     // MARK: - Composer
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let error { CPBanner(tone: .bad, message: error) }
+        VStack(alignment: .leading, spacing: 0) {
+            if let error { CPBanner(tone: .bad, message: error).padding(.horizontal, 16).padding(.top, 8) }
             HStack(spacing: 8) {
-                TextField(runtime.isRunning ? "Message everyone as <\(effectiveName)>…" : "Start the server to chat", text: $draft)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(CPColor.surface2, in: RoundedRectangle(cornerRadius: CPRadius.md))
-                    .overlay(RoundedRectangle(cornerRadius: CPRadius.md).strokeBorder(CPColor.line))
+                TextField(cp: runtime.isRunning ? "Message everyone as <\(effectiveName)>…" : "Start the server to chat", text: $draft)
+                    .textFieldStyle(.cp)
+                    .font(CPFont.text(14))
                     .onSubmit { send() }
                     .disabled(!runtime.isRunning)
-                Button { send() } label: { Image(systemName: "paperplane.fill") }
+                Button("Send", icon: "arrow-up") { send() }
                     .cpButton(.primary)
                     .disabled(!runtime.isRunning || draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            .padding(.horizontal, 16)
+            .frame(height: ConsoleChrome.composer)
         }
-        .padding(10)
     }
 
     private var effectiveName: String {
@@ -136,32 +132,32 @@ private struct ChatRow: View {
         case .chat, .mine, .broadcast:
             HStack(alignment: .top, spacing: 8) {
                 if entry.kind == .broadcast {
-                    Image(systemName: "megaphone.fill").font(.system(size: 11)).foregroundStyle(CPColor.warn).frame(width: 22, height: 22)
+                    Image(icon: "zap").font(.system(size: 11)).foregroundStyle(CPColor.consoleWarn).frame(width: 22, height: 22)
                 } else {
                     PlayerAvatar(name: entry.who, size: 22)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(entry.kind == .broadcast ? "[\(entry.who)]" : entry.who)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(entry.kind == .mine ? CPColor.accent : PlayerAvatar.color(for: entry.who))
-                        if entry.kind == .mine { Text("you").font(.system(size: 10)).foregroundStyle(CPColor.inkFaint) }
-                        Text(entry.date, format: .dateTime.hour().minute()).font(.system(size: 10)).foregroundStyle(CPColor.inkGhost)
+                            .font(CPFont.text(12, weight: .semibold))
+                                .foregroundStyle(entry.kind == .mine ? CPColor.consoleAccent : CPColor.consoleInk)
+                        if entry.kind == .mine { Text("you").font(CPFont.text(10)).foregroundStyle(CPColor.consoleFaint) }
+                        Text(entry.date, format: .dateTime.hour().minute()).font(CPFont.text(10)).foregroundStyle(CPColor.consoleFaint)
                     }
-                    Text(entry.text).font(.system(size: 13)).foregroundStyle(CPColor.ink).textSelection(.enabled)
+                    Text(entry.text).font(CPFont.text(13)).foregroundStyle(CPColor.consoleInk).textSelection(.enabled)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 5)
         case .join, .leave, .advancement:
             HStack(spacing: 6) {
-                Image(systemName: entry.kind == .join ? "arrow.right.circle.fill" : entry.kind == .leave ? "arrow.left.circle" : "trophy.fill")
-                    .foregroundStyle(entry.kind == .join ? CPColor.ok : entry.kind == .leave ? CPColor.inkFaint : CPColor.warn)
+                Image(icon: entry.kind == .join ? "user-plus" : entry.kind == .leave ? "user" : "sparkle")
+                    .foregroundStyle(entry.kind == .join ? CPColor.consoleOk : entry.kind == .leave ? CPColor.consoleFaint : CPColor.consoleWarn)
                 Text(entry.kind == .advancement ? "**\(entry.who)** made the advancement **\(entry.text)**" : "**\(entry.who)** \(entry.text)")
-                    .foregroundStyle(CPColor.inkDim)
-                Text(entry.date, format: .dateTime.hour().minute()).foregroundStyle(CPColor.inkGhost)
+                    .foregroundStyle(CPColor.consoleDim)
+                Text(entry.date, format: .dateTime.hour().minute()).foregroundStyle(CPColor.consoleFaint)
             }
-            .font(.system(size: 11.5))
+            .font(CPFont.text(11.5))
             .padding(.vertical, 3)
             .padding(.leading, 30)
         }

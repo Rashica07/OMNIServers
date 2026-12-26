@@ -33,36 +33,20 @@ struct DuplicateServerSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                CPField(label: "Name", hint: "Copies \(server.name)'s world, plugins/mods, and configs into a new, independent server — nothing about the original changes.") {
-                    TextField("Name", text: $name).textFieldStyle(.roundedBorder)
-                }
-                CPField(label: "Destination") {
-                    Text(destination.path)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(CPColor.inkFaint)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                }
-                if let errorText {
-                    CPBanner(tone: .bad, message: errorText)
-                }
-                Spacer()
+        CPWindow(title: WindowWords.duplicateTitle, line: WindowWords.duplicateLine(server.name), error: errorText,
+                 verb: WindowWords.duplicateVerb, busy: busy, ready: !name.trimmingCharacters(in: .whitespaces).isEmpty,
+                 action: { Task { await duplicate() } }) {
+            CPField(label: "Name") {
+                TextField(cp: "Name", text: $name).textFieldStyle(.cp).disabled(busy)
             }
-            .padding(16)
-            .background(CPColor.bg)
-            .navigationTitle("Duplicate Server")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(busy ? "Copying…" : "Duplicate") { Task { await duplicate() } }
-                        .cpButton(.primary)
-                        .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
+            CPField(label: "Destination") {
+                Text(destination.path)
+                    .font(CPFont.mono(11))
+                    .foregroundStyle(CPColor.inkFaint)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
             }
         }
-        .frame(minWidth: 440, minHeight: 260)
     }
 
     private func duplicate() async {

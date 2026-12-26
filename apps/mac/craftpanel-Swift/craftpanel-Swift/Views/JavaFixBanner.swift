@@ -19,11 +19,11 @@ struct JavaFixBanner: View {
         VStack(spacing: 0) {
             if let problem, !server.serverType.isBedrock {
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(CPColor.warn)
+                    Image(icon: "alert").foregroundStyle(CPColor.warn)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(problem).font(.system(size: 12)).foregroundStyle(CPColor.ink)
-                        if let progress { Text(progress).font(.system(size: 11)).foregroundStyle(CPColor.inkFaint) }
-                        if let error { Text(error).font(.system(size: 11)).foregroundStyle(CPColor.bad) }
+                        Text(problem).font(CPFont.caption()).foregroundStyle(CPColor.ink)
+                        if let progress { Text(progress).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint) }
+                        if let error { Text(error).font(CPFont.tiny()).foregroundStyle(CPColor.bad) }
                     }
                     Spacer()
                     if let found {
@@ -31,7 +31,7 @@ struct JavaFixBanner: View {
                             .cpButton(.primary, size: .sm)
                     } else if let f = JavaInstaller.offerableFeature(requiredJava: need) {
                         Button(installing ? "Installing…" : "Install Java \(f)") { Task { await install(f) } }
-                            .cpButton(.primary, size: .sm).disabled(installing)
+                            .cpButton(.primary, size: .sm, busy: installing)
                     }
                 }
                 .padding(12)

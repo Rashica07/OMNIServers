@@ -1,123 +1,63 @@
 import SwiftUI
 import CoreText
 
-/// One complete set of `--cp-*` color tokens (see `src/index.css`).
-struct CPPalette: Sendable {
-    var bg, surface, surface2, surface3, surface4, console: UInt32
-    var lineSoft, line, lineStrong: UInt32
-    var ink, inkDim, inkFaint, inkGhost: UInt32
-    var accent, accentHover, accentPress, accentSoft, accentMuted, onAccent: UInt32
-    var ok, okSoft, okMuted, warn, warnSoft, warnMuted, bad, badSoft, badMuted, info, infoSoft, infoMuted: UInt32
-    var isLight = false
-}
+/// One colour value: `0xRRGGBB` plus how see-through it is (1 = solid).
+struct CPToken: Sendable, Equatable {
+    let rgb: UInt32
+    let alpha: Double
+    init(_ rgb: UInt32, _ alpha: Double = 1) { self.rgb = rgb; self.alpha = alpha }
+    var color: Color { alpha == 1 ? Color(hex: rgb) : Color(hex: rgb).opacity(alpha) }
 
-/// The app themes, ported 1:1 from `theme.ts` / `index.css`. All four are free.
-enum CPThemeID: String, CaseIterable, Identifiable, Sendable {
-    case dark, light, midnight, sunset
-    var id: String { rawValue }
-    var label: String { rawValue.capitalized }
-
-    var palette: CPPalette {
-        switch self {
-        case .dark: .dark
-        case .light: .light
-        case .midnight:
-            with(.dark) {
-                $0.bg = 0x0a0e17; $0.surface = 0x10151f; $0.surface2 = 0x161c28; $0.surface3 = 0x1c2330
-                $0.surface4 = 0x242c3b; $0.console = 0x070a10; $0.lineSoft = 0x1a212c; $0.line = 0x252d3a
-                $0.lineStrong = 0x34404f; $0.ink = 0xeef1f5; $0.inkDim = 0xa8b0bd; $0.inkFaint = 0x838da0
-                $0.inkGhost = 0x5f6878; $0.accent = 0x3ea6ff; $0.accentHover = 0x5cb6ff; $0.accentPress = 0x2b8fe0
-                $0.accentSoft = 0x8fcaff; $0.accentMuted = 0x0d2438; $0.onAccent = 0x001322
-            }
-        case .sunset:
-            // OMNI's warm black with Solar Gold as the accent instead of Imperial Crimson.
-            with(.dark) {
-                $0.accent = 0xe8b44f; $0.accentHover = 0xf0c46a; $0.accentPress = 0xcf9b36
-                $0.accentSoft = 0xf0cb85; $0.accentMuted = 0x2e2210; $0.onAccent = 0x1a1200
-            }
+    /// The solid colour you see when this one lies on `below`.
+    func on(_ below: CPToken) -> CPToken {
+        var mixed: UInt32 = 0
+        for shift in [16, 8, 0] as [UInt32] {
+            let top = Double(rgb >> shift & 0xFF), under = Double(below.rgb >> shift & 0xFF)
+            mixed |= UInt32((top * alpha + under * (1 - alpha)).rounded()) << shift
         }
+        return CPToken(mixed)
     }
-
-    /// Swatch colors for the theme picker: (bg, surface, accent).
-    var swatch: (Color, Color, Color) {
-        let p = palette
-        return (Color(hex: p.bg), Color(hex: p.surface), Color(hex: p.accent))
-    }
-}
-
-private func with(_ p: CPPalette, _ f: (inout CPPalette) -> Void) -> CPPalette {
-    var c = p; f(&c); return c
 }
 
 extension CPPalette {
-    // OMNI look: warm near-black, ivory ink, Imperial Crimson for the primary action, Solar Gold as the rare highlight.
-    static let dark = CPPalette(
-        bg: 0x0f0e0d, surface: 0x171513, surface2: 0x1c1a17, surface3: 0x221f1c, surface4: 0x2b2824, console: 0x0b0a09,
-        lineSoft: 0x24211e, line: 0x34302b, lineStrong: 0x484239,
-        ink: 0xe8dcc8, inkDim: 0xb9af9f, inkFaint: 0x948b7c, inkGhost: 0x6f685c,
-        accent: 0xc83246, accentHover: 0xd94459, accentPress: 0xa8283a, accentSoft: 0xf0707f, accentMuted: 0x2a1216, onAccent: 0xffffff,
-        ok: 0x5fbf7f, okSoft: 0x8fd6a5, okMuted: 0x12241a, warn: 0xe8b44f, warnSoft: 0xf0cb85, warnMuted: 0x2a2010,
-        bad: 0xf0707f, badSoft: 0xf6a0aa, badMuted: 0x2b1214, info: 0x6aa6e8, infoSoft: 0x9cc3f0, infoMuted: 0x0d1b2c)
-
-    static let light = CPPalette(
-        bg: 0xfaf6ee, surface: 0xffffff, surface2: 0xf4eee2, surface3: 0xede3d0, surface4: 0xe0d3bc, console: 0x1e1a16,
-        lineSoft: 0xece4d4, line: 0xddd2bc, lineStrong: 0xc7b99d,
-        ink: 0x1e1a16, inkDim: 0x4a4137, inkFaint: 0x625849, inkGhost: 0x9a8f7e,
-        accent: 0xc83246, accentHover: 0xa8283a, accentPress: 0x8f2230, accentSoft: 0xa8283a, accentMuted: 0xfbe9ec, onAccent: 0xffffff,
-        ok: 0x176a35, okSoft: 0x115227, okMuted: 0xe4f2e8, warn: 0x8a5f00, warnSoft: 0x6e4c00, warnMuted: 0xfaf0d6,
-        bad: 0xb0243a, badSoft: 0x8a1c2e, badMuted: 0xfbe6ea, info: 0x1f6fc4, infoSoft: 0x17558f, infoMuted: 0xe9f1fb,
-        isLight: true)
+    /// Example text in an empty field: just UI's 60% of the text colour. Mixed beforehand, because SwiftUI draws a
+    /// prompt twice and see-through grey on see-through grey comes out nearly as dark as typed text.
+    var placeholder: CPToken { CPToken(ink.rgb, 0.6).on(field.on(solid)) }
 }
 
-/// OMNIServers's visual identity: the `--cp-*` tokens of the *active* theme.
-/// Same static API as before (`CPColor.accent`), now reading the current
-/// palette. The root view keys itself on the theme id, so switching themes
-/// re-renders everything with the new values.
-enum CPColor {
-    nonisolated(unsafe) static var palette: CPPalette = .dark
+/// The two themes. The accent colour is chosen separately (`CPAccentID`).
+enum CPThemeID: String, CaseIterable, Identifiable, Sendable {
+    case dark, light
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
 
-    // MARK: Surfaces (bottom -> top)
-    static var bg: Color { Color(hex: palette.bg) }
-    static var surface: Color { Color(hex: palette.surface) }
-    static var surface2: Color { Color(hex: palette.surface2) }
-    static var surface3: Color { Color(hex: palette.surface3) }
-    static var surface4: Color { Color(hex: palette.surface4) }
-    static var console: Color { Color(hex: palette.console) }
+    func palette(_ accent: CPAccentID = .crimson) -> CPPalette {
+        var p: CPPalette = self == .light ? .light : .dark
+        p.accents = self == .light ? accent.light : accent.dark
+        return p
+    }
+}
 
-    // MARK: Lines
-    static var lineSoft: Color { Color(hex: palette.lineSoft) }
-    static var line: Color { Color(hex: palette.line) }
-    static var lineStrong: Color { Color(hex: palette.lineStrong) }
+/// Holds the active palette. It is observable, so every view that reads a `CPColor` redraws by itself when the theme,
+/// the accent or the glass setting changes, and nobody loses their place in the app.
+@Observable
+final class CPPaletteBox: @unchecked Sendable {
+    static let shared = CPPaletteBox()
+    var palette: CPPalette = .dark
+    /// Glass panes over the picture. Off = solid panes and no picture (Light mode, Reduce transparency, Increase contrast).
+    var glass = true
+}
 
-    // MARK: Ink
-    static var ink: Color { Color(hex: palette.ink) }
-    static var inkDim: Color { Color(hex: palette.inkDim) }
-    static var inkFaint: Color { Color(hex: palette.inkFaint) }
-    static var inkGhost: Color { Color(hex: palette.inkGhost) }
-
-    // MARK: Accent
-    static var accent: Color { Color(hex: palette.accent) }
-    static var accentHover: Color { Color(hex: palette.accentHover) }
-    static var accentPress: Color { Color(hex: palette.accentPress) }
-    static var accentSoft: Color { Color(hex: palette.accentSoft) }
-    static var accentMuted: Color { Color(hex: palette.accentMuted) }
-    static var accentLine: Color { Color(hex: palette.accent).opacity(0.25) }
-    static var accentRing: Color { Color(hex: palette.accent).opacity(0.4) }
-    static var onAccent: Color { Color(hex: palette.onAccent) }
-
-    // MARK: Semantic status
-    static var ok: Color { Color(hex: palette.ok) }
-    static var okSoft: Color { Color(hex: palette.okSoft) }
-    static var okMuted: Color { Color(hex: palette.okMuted) }
-    static var warn: Color { Color(hex: palette.warn) }
-    static var warnSoft: Color { Color(hex: palette.warnSoft) }
-    static var warnMuted: Color { Color(hex: palette.warnMuted) }
-    static var bad: Color { Color(hex: palette.bad) }
-    static var badSoft: Color { Color(hex: palette.badSoft) }
-    static var badMuted: Color { Color(hex: palette.badMuted) }
-    static var info: Color { Color(hex: palette.info) }
-    static var infoSoft: Color { Color(hex: palette.infoSoft) }
-    static var infoMuted: Color { Color(hex: palette.infoMuted) }
+/// The token values are in `DesignTokens.swift`, generated from `docs/design-tokens.json`.
+/// `bg` (content pane) and `surface` (sidebar pane) are missing here on purpose: each is painted exactly once, by
+/// `cpPane` in `GlassPane.swift`. Two see-through panes on top of each other would hide the picture.
+extension CPColor {
+    static var palette: CPPalette {
+        get { CPPaletteBox.shared.palette }
+        set { CPPaletteBox.shared.palette = newValue }
+    }
+    static var accentLine: Color { palette.accents.accent.color.opacity(0.25) }
+    static var accentRing: Color { palette.accents.accent.color.opacity(0.4) }
 }
 
 /// Motion tokens (`--cp-ease`, `--cp-t-*`): ease-out, nothing bouncy.
@@ -136,32 +76,59 @@ enum CPSpace {
     static let sidebarWidth: CGFloat = 268
 }
 
-/// Type roles, ported from the web app's `--cp-font-*` stack. Display
-/// text uses Space Grotesk — the web app's own bundled face (a variable
-/// font, OFL) — registered from the app bundle at first use; if that ever
-/// fails it falls back to SF Rounded. Body text stays the system font, as
-/// on the web (`-apple-system`).
+/// Type roles. All text is Allo, shipped as four fixed cuts so the Mac and the Windows/Linux app use the same files.
+/// If a cut can't be loaded the system font takes over. Code and console text stay in the system's monospaced font.
 enum CPFont {
-    private static let spaceGrotesk: String? = {
-        guard let url = Bundle.main.url(forResource: "SpaceGrotesk", withExtension: "woff2") else { return nil }
-        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        guard let d = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first,
-              let name = CTFontDescriptorCopyAttribute(d, kCTFontNameAttribute) as? String else { return nil }
-        return name
+    private static let cuts: Set<String> = {
+        var loaded = Set<String>()
+        for cut in ["Regular", "Medium", "SemiBold", "Bold"] {
+            guard let url = Bundle.main.url(forResource: "Allo-\(cut)", withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            if NSFont(name: "Allo-\(cut)", size: 12) != nil { loaded.insert(cut) }
+        }
+        return loaded
     }()
 
-    static func display(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-        guard let name = spaceGrotesk else { return .system(size: size, weight: weight, design: .rounded) }
-        return .custom(name, fixedSize: size).weight(weight)
+    /// The cut that stands in for a weight. The cut itself is chosen (instead of `.weight()`), so the system never fakes a bold.
+    static func cut(for weight: Font.Weight) -> String {
+        switch weight {
+        case .medium: "Medium"
+        case .semibold: "SemiBold"
+        case .bold, .heavy, .black: "Bold"
+        default: "Regular"
+        }
     }
-    static func mono(_ size: CGFloat = 12) -> Font {
-        .system(size: size, design: .monospaced)
+
+    static func text(_ size: CGFloat = 13, weight: Font.Weight = .regular) -> Font {
+        let cut = cut(for: weight)
+        guard cuts.contains(cut) else { return .system(size: size, weight: weight) }
+        return .custom("Allo-\(cut)", fixedSize: size)
     }
+    static func display(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font { text(size, weight: weight) }
+    static func mono(_ size: CGFloat = 12) -> Font { .system(size: size, design: .monospaced) }
+
+    // The sizes of design.md section 4. Screens ask for a role, not a number.
+    static func tiny(_ weight: Font.Weight = .regular) -> Font { text(11, weight: weight) }
+    static func caption(_ weight: Font.Weight = .regular) -> Font { text(12, weight: weight) }
+    static func body(_ weight: Font.Weight = .regular) -> Font { text(14, weight: weight) }
+    static func cardTitle(_ weight: Font.Weight = .bold) -> Font { text(16, weight: weight) }
+    static func section(_ weight: Font.Weight = .semibold) -> Font { text(24, weight: weight) }
+    static func number(_ weight: Font.Weight = .semibold) -> Font { text(26, weight: weight).monospacedDigit() }
+    static func title(_ weight: Font.Weight = .semibold) -> Font { text(32, weight: weight) }
+}
+
+/// Icon sizes: beside small print, in buttons and fields (16, 18), in rows (20), and alone in an empty or waiting box.
+enum CPIcon {
+    static func micro(_ weight: Font.Weight = .regular) -> Font { .system(size: 12, weight: weight) }
+    static func small(_ weight: Font.Weight = .regular) -> Font { .system(size: 14, weight: weight) }
+    static func field(_ weight: Font.Weight = .regular) -> Font { .system(size: 16, weight: weight) }
+    static func button(_ weight: Font.Weight = .regular) -> Font { .system(size: 18, weight: weight) }
+    static func row(_ weight: Font.Weight = .regular) -> Font { .system(size: 20, weight: weight) }
+    static func hero(_ weight: Font.Weight = .regular) -> Font { .system(size: 28, weight: weight) }
 }
 
 extension Color {
-    /// `Color(hex: 0xff8c00)` -- the exact token values above, without a
-    /// hand-typed `Color(red:green:blue:)` triplet per constant.
+    /// `Color(hex: 0xC83246)`: for the token values and Minecraft's own chat colours.
     init(hex: UInt32) {
         let r = Double((hex >> 16) & 0xFF) / 255
         let g = Double((hex >> 8) & 0xFF) / 255

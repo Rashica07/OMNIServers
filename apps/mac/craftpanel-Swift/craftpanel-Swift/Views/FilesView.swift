@@ -13,6 +13,7 @@ struct FilesView: View {
     @State private var currentRel = ""
     @State private var listing: FileListing?
     @State private var errorText: String?
+    @State private var ask: CPAsk?
     @State private var editing: FileEntry?
     @State private var editText = ""
     @State private var editIsBinary = false
@@ -29,16 +30,16 @@ struct FilesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            breadcrumb
-            Divider()
+            // Where you are on the left, what you can do here on the right: one row.
             HStack(spacing: 8) {
-                Spacer()
-                Button { showingNewFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                breadcrumb
+                Button { showingNewFolder = true } label: { Label("New folder", icon: "folder-plus") }
                     .cpButton(.secondary, size: .sm)
-                Button { isImporting = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                Button { isImporting = true } label: { Label("Import", icon: "download") }
                     .cpButton(.secondary, size: .sm)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, CPPageFrame.sides).padding(.vertical, 8)
+            Divider()
             if let errorText {
                 CPBanner(tone: .bad, message: errorText)
                     .padding(8)
@@ -47,7 +48,7 @@ struct FilesView: View {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     if let parent = listing?.parent {
                         HStack(spacing: 8) {
-                            Image(systemName: "arrow.up.left")
+                            Image(icon: "arrow-up")
                             Text("..")
                         }
                         .foregroundStyle(CPColor.inkFaint)
@@ -70,25 +71,25 @@ struct FilesView: View {
                                     Button("Save a Copy…") { exportEntry(entry) }
                                 }
                                 Button("Rename…") { renaming = entry; renameText = entry.rel }
-                                Button("Delete", role: .destructive) { delete(entry) }
+                                Button("Delete", role: .destructive) { ask = CPAsk(question: .deleteFile(entry.name)) { delete(entry) } }
                             }
                     }
+                    if let listing, listing.entries.isEmpty {
+                        CPStateBlock(state: .empty, title: "This folder is empty", compact: true)
+                    }
                 }
-                .padding(8)
+                .padding(.horizontal, CPPageFrame.sides - 8).padding(.vertical, 8)
             }
-            .background(CPColor.bg)
         }
         .navigationTitle("Files")
         .task(id: "\(server.id)-\(currentRel)") { reload() }
-        .alert("New Folder", isPresented: $showingNewFolder) {
-            TextField("Name", text: $newFolderName)
-            Button("Cancel", role: .cancel) { newFolderName = "" }
-            Button("Create") { createFolder() }
-        }
-        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $renameText)
-            Button("Cancel", role: .cancel) { renaming = nil }
-            Button("Rename") { if let entry = renaming { rename(entry) } }
+        .cpAsk($ask)
+        .cpPrompt($showingNewFolder, icon: "folder-plus", title: "New folder", label: "Name", text: $newFolderName, verb: "Create") { createFolder() }
+        .sheet(item: $renaming) { entry in
+            CPPrompt(title: "Rename \(entry.name)", label: "New name", text: $renameText, verb: "Rename") { ok in
+                renaming = nil
+                if ok { rename(entry) }
+            }
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { importFiles(urls) }
@@ -108,25 +109,23 @@ struct FilesView: View {
 
     private var breadcrumb: some View {
         HStack(spacing: 4) {
-            IconButton(systemName: "house.fill", size: 24, tint: currentRel.isEmpty ? CPColor.accent : CPColor.inkFaint) {
+            IconButton(icon: "house", size: 24, tint: currentRel.isEmpty ? CPColor.accentSoft : CPColor.inkFaint, help: "Server folder") {
                 navigate(to: "")
             }
 
             ForEach(Array(pathComponents.enumerated()), id: \.offset) { idx, comp in
-                Text("/").foregroundStyle(CPColor.inkGhost)
+                Text("/").foregroundStyle(CPColor.inkFaint)
                 Button(comp) {
                     navigate(to: pathComponents[0...idx].joined(separator: "/"))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(idx == pathComponents.count - 1 ? CPColor.accent : CPColor.inkFaint)
+                .cpPlain()
+                .foregroundStyle(idx == pathComponents.count - 1 ? CPColor.accentSoft : CPColor.inkFaint)
                 .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             Spacer()
         }
-        .font(.system(.caption, design: .monospaced))
-        .padding(10)
-        .background(CPColor.surface)
+        .font(CPFont.mono(11))
     }
 
     private var pathComponents: [String] {
@@ -236,19 +235,19 @@ private struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: entry.isDir ? "folder.fill" : "doc")
-                .foregroundStyle(entry.isDir ? CPColor.accent : CPColor.inkFaint)
+            Image(icon: entry.isDir ? "folder" : "file")
+                .foregroundStyle(entry.isDir ? CPColor.accentSoft : CPColor.inkFaint)
                 .frame(width: 16)
             Text(entry.name)
                 .foregroundStyle(CPColor.ink)
             Spacer()
             if !entry.isDir {
                 Text(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file))
-                    .font(.caption)
+                    .font(CPFont.tiny())
                     .foregroundStyle(CPColor.inkFaint)
             }
             Text(Date(timeIntervalSince1970: TimeInterval(entry.modified)).formatted(date: .abbreviated, time: .shortened))
-                .font(.caption)
+                .font(CPFont.tiny())
                 .foregroundStyle(CPColor.inkFaint)
                 .frame(width: 140, alignment: .trailing)
         }
@@ -272,7 +271,7 @@ private struct FileEditorSheet: View {
         NavigationStack {
             Group {
                 if isBinary {
-                    CPEmptyState(icon: "doc.badge.gearshape", title: "Binary File", message: "This file isn't text and can't be edited here.")
+                    CPEmptyState(icon: "file", title: "Binary File", message: "This file isn't text and can't be edited here.")
                 } else {
                     VStack(spacing: 0) {
                         if truncated {

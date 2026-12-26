@@ -39,8 +39,20 @@ struct ServerDetailShell: View {
     @State private var showingDuplicate = false
     @State private var showingChangeVersion = false
     @Environment(\.modelContext) private var modelContext
+    /// The content pane's width, which decides what fits (`ServerPage.layout`).
+    @State private var paneWidth: CGFloat
+
+    init(server: ServerRecord, pendingSection: Binding<ServerSection?>, onServerRemoved: @escaping () -> Void = {}, width: CGFloat = 900) {
+        self.server = server
+        _pendingSection = pendingSection
+        self.onServerRemoved = onServerRemoved
+        _paneWidth = State(initialValue: width)
+    }
+
+    private var layout: ServerPage.Layout { ServerPage.layout(width: paneWidth, running: runtime.isRunning) }
 
     private var runtime: ServerRuntime { processes.runtime(for: server.id) }
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,22 +62,22 @@ struct ServerDetailShell: View {
             HStack(spacing: 0) {
                 sideRail
                 Divider().overlay(CPColor.line)
-                // The fade lives inside a fixed-size container so a leaving page can never hold layout space beside the rail.
+                // The movement lives inside a fixed-size container so a leaving page can never hold layout space beside the rail.
                 ZStack {
                     content
                         .id(selectedSection)
-                        .transition(.opacity)
+                        .transition(.cpPage(still: still))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                .animation(.easeOut(duration: 0.18), value: selectedSection)
-                if runtime.isRunning {
+                .animation(CPMotion.hover, value: selectedSection)
+                if layout.players {
                     Divider().overlay(CPColor.line)
                     playersRail
                 }
             }
         }
-        .background(CPColor.bg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
         .onAppear {
             if let pendingSection { selectedSection = pendingSection; self.pendingSection = nil }
             AppRouter.shared.currentSection = selectedSection.rawValue
@@ -77,6 +89,9 @@ struct ServerDetailShell: View {
         // where `.onAppear` alone wouldn't fire again).
         .onChange(of: runtime.snapshot.status) { _, status in manageTunnel(status) }
         .onAppear { manageTunnel(runtime.snapshot.status) }
+        // An answer given meanwhile (at launch, or in the Settings window) counts for the server on screen too.
+        .onChange(of: TunnelPermission.shared.state) { manageTunnel(runtime.snapshot.status) }
+        .onChange(of: TunnelPermission.shared.onceForAll) { manageTunnel(runtime.snapshot.status) }
         .onChange(of: pendingSection) { _, new in
             if let new { selectedSection = new; pendingSection = nil }
         }
@@ -91,57 +106,26 @@ struct ServerDetailShell: View {
     // MARK: - Actions menu
 
     private var actionsMenu: some View {
-        Menu {
-            Button {
-                copyToPasteboard(LaunchInfo.inviteText(name: server.name, address: serverAddress, version: server.mcVersion), what: "Invite")
-            } label: {
-                Label("Copy Invite", systemImage: "paperplane")
-            }
-
-            Button {
-                Task { await restartServer() }
-            } label: {
-                Label("Restart Server", systemImage: "arrow.clockwise")
-            }
-            .disabled(!runtime.isRunning)
-
-            Button {
-                showingChangeVersion = true
-            } label: {
-                Label("Change Version / Loader…", systemImage: "arrow.down.circle")
-            }
-            .disabled(runtime.isRunning || server.serverType.isBedrock)
-
-            Button {
-                showingDuplicate = true
-            } label: {
-                Label("Duplicate Server…", systemImage: "doc.on.doc")
-            }
-            .disabled(runtime.isRunning)
-
-            Divider()
-
-            Button(role: .destructive) {
-                try? runtime.forceKill()
-            } label: {
-                Label("Force Kill", systemImage: "bolt.slash.fill")
-            }
-            .disabled(!runtime.isRunning)
+        CPMenuButton(help: "More actions", radius: 22, alignRight: true) {
+            let running = runtime.isRunning
+            return [
+                CPMenuItem(title: "Copy invite", icon: "send") {
+                    copyToPasteboard(LaunchInfo.inviteText(name: server.name, address: serverAddress, version: server.mcVersion), what: "Invite")
+                },
+                CPMenuItem(title: "Restart server", icon: "rotate", disabled: !running) { Task { await restartServer() } },
+                CPMenuItem(title: "Change version or loader…", icon: "layers", disabled: running || server.serverType.isBedrock) { showingChangeVersion = true },
+                CPMenuItem(title: "Duplicate server…", icon: "copy", disabled: running) { showingDuplicate = true },
+                .line,
+                CPMenuItem(title: "Force kill", icon: "power", danger: true, disabled: !running) { try? runtime.forceKill() },
+            ]
         } label: {
-            // The square lives inside the label so the whole thing opens the menu, not just the dots.
-            Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .bold))
+            Image(icon: "more-horizontal")
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(CPColor.inkDim)
-                .frame(width: 36, height: 36)
-                .background(CPColor.surface3, in: RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.line))
-                .contentShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
+                .frame(width: 44, height: 44)
+                .background(CPColor.surface3, in: Circle())
+                .overlay(Circle().strokeBorder(CPColor.line))
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("More actions")
     }
 
     private func restartServer() async {
@@ -156,52 +140,54 @@ struct ServerDetailShell: View {
 
     // MARK: - Players rail
 
-    /// Squid-style right-hand column: who is on the server right now, and a one-click invite.
+    /// Who is on the server right now, and a one-click invite.
     private var playersRail: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Online").font(.system(size: 12)).foregroundStyle(CPColor.inkFaint)
+                Text("Online").font(CPFont.text(11, weight: .medium)).foregroundStyle(CPColor.inkFaint)
                 Spacer()
-                Text("\(runtime.online.count)").font(.system(size: 12, design: .monospaced)).foregroundStyle(CPColor.inkDim)
+                Text("\(runtime.online.count)").font(CPFont.text(12, weight: .semibold)).monospacedDigit().foregroundStyle(CPColor.inkDim)
             }
             if runtime.online.isEmpty {
-                Text("No one online yet. Send them an invite.").font(.system(size: 12)).foregroundStyle(CPColor.inkFaint)
+                Text("No one online yet. Send them an invite.").font(CPFont.text(12)).foregroundStyle(CPColor.inkFaint)
+                Spacer(minLength: 0)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(runtime.online, id: \.self) { name in
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(runtime.online.enumerated()), id: \.element) { i, name in
+                            let c = CPCorners.column(i, of: runtime.online.count, chosen: nil, pill: 0)
                             HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(CPColor.surface3).frame(width: 20, height: 20)
-                                Text(name).font(.system(size: 13)).foregroundStyle(CPColor.ink).lineLimit(1)
+                                PlayerAvatar(name: name, size: 20)
+                                Text(name).font(CPFont.text(13)).foregroundStyle(CPColor.ink).lineLimit(1)
+                                Spacer(minLength: 0)
                             }
+                            .padding(.horizontal, 10).frame(height: 40)
+                            .background(CPColor.surface2, in: UnevenRoundedRectangle(cornerRadii: .init(top: c.top, bottom: c.bottom), style: .circular))
                         }
                     }
                 }
             }
-            Spacer(minLength: 0)
             Button {
                 copyToPasteboard(LaunchInfo.inviteText(name: server.name, address: serverAddress, version: server.mcVersion), what: "Invite")
             } label: {
-                Text("Invite").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).padding(.vertical, 8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(CPColor.lineStrong, lineWidth: 1))
+                Label("Invite", icon: "send")
             }
-            .buttonStyle(.plain).foregroundStyle(CPColor.ink)
+            .cpButton(size: .sm, block: true)
         }
-        .padding(16)
-        .frame(width: 200)
-        .background(CPColor.surface)
+        .padding(14)
+        .frame(width: ServerPage.players)
     }
 
     // MARK: - Header
 
     /// Your own computer: what Join uses, whatever the shared address is.
     private var localAddress: String {
-        LaunchInfo.address(lanIP: nil, port: NetworkInfo.port(serverDir: URL(fileURLWithPath: server.path)))
+        LaunchInfo.address(lanIP: nil, port: GameServers.port(dir: URL(fileURLWithPath: server.path), type: server.serverType))
     }
 
     /// What friends use (pill, Copy, Invite): saved permanent address, else the automatic tunnel, else home network.
     private var serverAddress: String {
-        let lan = LaunchInfo.address(lanIP: NetworkInfo.lanIP(), port: NetworkInfo.port(serverDir: URL(fileURLWithPath: server.path)))
+        let lan = LaunchInfo.address(lanIP: NetworkInfo.lanIP(), port: GameServers.port(dir: URL(fileURLWithPath: server.path), type: server.serverType))
         return LaunchInfo.bestAddress(manual: server.manualTunnelAddress, tunnel: PlayitAgent.shared.address(forPort: Int(NetworkInfo.port(serverDir: URL(fileURLWithPath: server.path)))) ?? TunnelManager.shared.status(server.id).address, lan: lan)
     }
 
@@ -212,15 +198,14 @@ struct ServerDetailShell: View {
         return found?.trimmingCharacters(in: .whitespaces).isEmpty == false ? found : nil
     }
 
-    /// Opens the free tunnel once the server is up and closes it when the server stops. Java only (the tunnel carries TCP).
+    /// Opens the free tunnel once the server is up, if that is allowed; the first time it asks. Java only (the tunnel
+    /// carries TCP). `ServerRuntime` closes it when the server stops, whatever page is open.
     private func manageTunnel(_ status: ServerStatus) {
-        guard AppDefaults.autoTunnel, !server.serverType.isBedrock, !PlayitSettings.isEnabled(server.id) else { return }
-        let id = server.id
-        if status == .running, !TunnelManager.shared.status(id).running {
-            let port = NetworkInfo.port(serverDir: URL(fileURLWithPath: server.path))
+        guard status == .running, !server.serverType.isBedrock, !PlayitSettings.isEnabled(server.id),
+              !TunnelManager.shared.status(server.id).running else { return }
+        let id = server.id, port = NetworkInfo.port(serverDir: URL(fileURLWithPath: server.path))
+        TunnelPermission.shared.serverRunning(id, name: server.name) {
             Task { await TunnelManager.shared.start(serverID: id, port: port) }
-        } else if status == .stopped || status == .crashed {
-            TunnelManager.shared.stop(serverID: id)
         }
     }
 
@@ -228,134 +213,112 @@ struct ServerDetailShell: View {
         Toasts.shared.copy(text, what: what, detail: what == "Invite" ? "Paste it to your friends" : "")
     }
 
-    private func headerLink(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 12)).padding(.horizontal, 10).padding(.vertical, 5)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(CPColor.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain).foregroundStyle(CPColor.ink)
-    }
-
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
+        let narrow = paneWidth < 700
+        let status = runtime.snapshot.status
+        let steps = LaunchInfo.steps(for: status)
+        return HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(server.name)
-                    .font(CPFont.display(20, weight: .medium))
+                    .font(CPFont.display(narrow ? 24 : 32, weight: .semibold))
+                    .tracking(narrow ? -0.72 : -0.96)
                     .foregroundStyle(CPColor.ink)
                     .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 6) {
+                    StatePill(status: status)
                     Badge(text: server.serverType.label, tone: .accent)
-                    if let v = server.mcVersion {
-                        Badge(text: "MC \(v)", tone: .neutral)
-                    }
-                    if runtime.snapshot.reattached {
-                        Badge(text: "Reattached", tone: .neutral, symbol: "arrow.triangle.2.circlepath")
+                    if let v = server.mcVersion { Badge(text: "MC \(v)", tone: .neutral) }
+                    if runtime.snapshot.reattached { Badge(text: "Reattached", tone: .neutral, symbol: "link") }
+                    if runtime.isRunning {
+                        Text(runtime.online.isEmpty ? "No one online" : "\(runtime.online.count) online")
+                            .font(CPFont.text(12)).foregroundStyle(CPColor.inkFaint).lineLimit(1).padding(.leading, 4)
                     }
                 }
                 if runtime.isRunning {
                     HStack(spacing: 8) {
                         Button { copyToPasteboard(serverAddress) } label: {
                             HStack(spacing: 8) {
-                                Text(serverAddress).font(.system(size: 12, design: .monospaced)).foregroundStyle(CPColor.ink)
-                                Image(systemName: "doc.on.doc").font(.system(size: 10)).foregroundStyle(CPColor.inkFaint)
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(CPColor.line, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain).help("Copy the address")
-                        headerLink("Play") {
-                            Task {
-                                // Java servers go through OMNI Launcher; it is downloaded first when it isn't installed.
-                                if !server.serverType.isBedrock, !(server.mcVersion ?? "").isEmpty { _ = await UpdateFlow.shared.ensureLauncher() }
-                                if !server.serverType.isBedrock, OMNILauncherLink.canPlay(minecraft: server.mcVersion),
-                                   OMNILauncherLink.play(name: server.name, address: localAddress, publicAddress: publicAddress, minecraft: server.mcVersion ?? "") {
-                                    return
-                                }
-                                let plan = JoinLink.plan(isBedrock: server.serverType.isBedrock, name: server.name, address: localAddress)
-                                if !plan.bedrock { copyToPasteboard(plan.address); Toasts.shared.show("Open Minecraft and join", detail: "Paste the address under Multiplayer", symbol: "gamecontroller.fill") }
-                                _ = JoinLink.open(plan)
+                                Text(serverAddress).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                Image(icon: "copy").font(.system(size: 12))
                             }
                         }
+                        .cpButton(size: .sm).help("Copy the address")
+                        Button("Play") { play() }.cpButton(size: .sm)
                     }
                 }
-                let steps = LaunchInfo.steps(for: runtime.snapshot.status)
-                if !steps.isEmpty {
+                if status == .starting {
                     HStack(spacing: 16) {
                         ForEach(steps.indices, id: \.self) { i in
                             HStack(spacing: 6) {
                                 Text(steps[i].done ? "✓" : steps[i].active ? "•" : "").frame(width: 10)
                                 Text(steps[i].label)
                             }
-                            .font(.system(size: 11)).foregroundStyle(CPColor.inkFaint)
+                            .font(CPFont.text(11)).foregroundStyle(CPColor.inkFaint)
                             .opacity(steps[i].done || steps[i].active ? 1 : 0.5)
                         }
                     }
                 }
             }
-            Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 8) {
-                StatusPill(status: runtime.snapshot.status)
-                HStack(spacing: 6) {
-                    if runtime.isRunning {
-                        Button {
-                            try? runtime.stop()
-                        } label: {
-                            Label("Stop", systemImage: "stop.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 16).padding(.vertical, 8)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(CPColor.ink)
-                        .background(CPColor.surface3)
-                        .clipShape(Capsule())
-                        .disabled(runtime.snapshot.status == .stopping)
-                        .opacity(runtime.snapshot.status == .stopping ? 0.5 : 1)
-                    } else {
-                        Button {
-                            startServer(force: false)
-                        } label: {
-                            Label("Start", systemImage: "play.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 18).padding(.vertical, 8)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(CPColor.onAccent)
-                        .background(CPColor.accent)
-                        .clipShape(Capsule())
-                    }
-                    actionsMenu
-                }
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                powerButton
+                actionsMenu
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .alert("Server in use elsewhere", isPresented: Binding(get: { leaseConflict != nil }, set: { if !$0 { leaseConflict = nil } })) {
-            Button("Cancel", role: .cancel) { leaseConflict = nil }
-            Button("Start Anyway", role: .destructive) { startServer(force: true) }
-        } message: {
-            Text(leaseConflict ?? "")
-        }
-        .padding(.bottom, 12)
-        .background(CPColor.surface)
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 14)
+        .cpConfirm($leaseConflict, icon: "alert", title: { _ in "\(server.name) is in use on another computer" }, message: { $0 },
+                   verb: "Start anyway", danger: true) { _ in startServer(force: true) }
     }
 
-    // MARK: - Side rail
+    private var powerButton: some View {
+        let power = ServerPage.power(runtime.snapshot.status)
+        return Button {
+            if power.primary { startServer(force: false) } else { try? runtime.stop() }
+        } label: {
+            HStack(spacing: 8) {
+                if let icon = power.icon { Image(icon: icon) }
+                Text(power.word)
+            }
+            .frame(minWidth: 72)      // with the padding, the button is at least 112 wide
+        }
+        .cpButton(power.primary ? .primary : .secondary, size: .lg, busy: power.busy)
+    }
+
+    private func play() {
+        Task {
+            // Java servers go through OMNI Launcher; it is downloaded first when it isn't installed.
+            if !server.serverType.isBedrock, !(server.mcVersion ?? "").isEmpty { _ = await UpdateFlow.shared.ensureLauncher() }
+            if !server.serverType.isBedrock, OMNILauncherLink.canPlay(minecraft: server.mcVersion),
+               OMNILauncherLink.play(name: server.name, address: localAddress, publicAddress: publicAddress, minecraft: server.mcVersion ?? "") {
+                return
+            }
+            let plan = JoinLink.plan(isBedrock: server.serverType.isBedrock, name: server.name, address: localAddress)
+            if !plan.bedrock { copyToPasteboard(plan.address); Toasts.shared.show("Open Minecraft and join", detail: "Paste the address under Multiplayer", symbol: "play") }
+            _ = JoinLink.open(plan)
+        }
+    }
+
+    // MARK: - Pages
 
     private var sideRail: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 2) {
-                ForEach(ServerSection.allCases.filter { $0.applies(to: server.serverType) }) { section in
-                    TabButton(section: section, isActive: selectedSection == section) {
+        let sections = ServerSection.allCases.filter { $0.applies(to: server.serverType) }
+        let chosen = sections.firstIndex(of: selectedSection)
+        let names = layout.railNames
+        return ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: CPSidebar.gap) {
+                ForEach(Array(sections.enumerated()), id: \.element) { i, section in
+                    PageRow(label: section.label, symbol: section.symbol, on: selectedSection == section, names: names,
+                            corners: CPCorners.column(i, of: sections.count, chosen: chosen, pill: 20)) {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { selectedSection = section }
                     }
                 }
             }
             .padding(8)
         }
-        .frame(width: 176)
-        .background(CPColor.surface)
+        .frame(width: names ? ServerPage.railWide : ServerPage.railNarrow)
     }
 
     // MARK: - Content
@@ -400,7 +363,7 @@ struct ServerDetailShell: View {
     private func startServer(force: Bool) {
         do {
             try runtime.start(record: server, force: force)
-            Toasts.shared.show("Starting \(server.name)", symbol: "play.circle.fill")
+            Toasts.shared.show("Starting \(server.name)", symbol: "play")
         } catch RconServiceError.message(let message) where message.hasPrefix("In use on") {
             leaseConflict = message
         } catch {
@@ -410,43 +373,7 @@ struct ServerDetailShell: View {
     }
 }
 
-/// One tab in the underline tab bar — icon + label, an accent bottom
-/// border on the active tab, faint otherwise. Direct visual port of
-/// `ui.tsx`'s `Tabs` component.
-private struct TabButton: View {
-    let section: ServerSection
-    let isActive: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isActive ? CPColor.accentMuted : (hovering ? CPColor.surface3 : CPColor.surface2))
-                    Image(systemName: section.symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isActive ? CPColor.accentSoft : CPColor.inkFaint)
-                }
-                .frame(width: 28, height: 28)
-                Text(section.label).font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(isActive ? CPColor.ink : CPColor.inkDim)
-            .padding(.horizontal, 6).padding(.vertical, 5)
-            .background(isActive ? CPColor.surface3 : (hovering ? CPColor.surface2.opacity(0.7) : .clear),
-                        in: RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .cpTap(hoverScale: 1.0, shake: false)
-        .onHover { hovering = $0 }
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: isActive)
-        .animation(.easeOut(duration: 0.12), value: hovering)
-    }
-}
-
-/// Small pill badge — direct visual port of `ui.tsx`'s `Badge`.
+/// Small pill — direct visual port of `ui.tsx`'s `Badge`.
 struct Badge: View {
     let text: String
     var tone: Tone = .neutral
@@ -456,15 +383,16 @@ struct Badge: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 9)) }
+            if let symbol { Image(icon: symbol).font(.system(size: 9)) }
             Text(text)
         }
-        .font(.system(size: 10, weight: .medium))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(bg)
+        .font(CPFont.text(10, weight: .medium))
+        .padding(.horizontal, 8)
+        .frame(height: 20)
+        .background(bg, in: CPPill)
+        .overlay(CPPill.strokeBorder(CPColor.line, lineWidth: 1))
         .foregroundStyle(fg)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .fixedSize()
     }
 
     private var bg: Color {

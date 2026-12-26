@@ -73,7 +73,8 @@ nonisolated enum Modpacks {
 
     /// Returns the created server; the caller registers it.
     static func create(projectID: String, dir: URL, name: String, ramMB: UInt32, javaPath: String?, takenPorts: Set<UInt16>,
-                       progress: @escaping (ProvisionProgress) -> Void) async throws -> Created {
+                       eulaAccepted: Bool, progress: @escaping (ProvisionProgress) -> Void) async throws -> Created {
+        try Eula.check(eulaAccepted)
         let fm = FileManager.default
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         if let e = try? fm.contentsOfDirectory(atPath: dir.path), !e.isEmpty {
@@ -125,8 +126,7 @@ nonisolated enum Modpacks {
         case .fabric: launchTarget = try await Provisioner.downloadFabric(spec, dir: dir, progress: progress)
         default: launchTarget = try await Provisioner.runInstaller(spec, dir: dir, java: java, progress: progress)
         }
-        try "# Accepted via OMNIServers — https://aka.ms/MinecraftEULA\neula=true\n"
-            .write(to: dir.appending(path: "eula.txt"), atomically: true, encoding: .utf8)
+        try Eula.write(in: dir)
 
         let wanted = index.files.filter(serverWants)
         for (i, f) in wanted.enumerated() {

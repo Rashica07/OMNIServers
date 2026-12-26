@@ -24,6 +24,8 @@ final class TunnelManager {
 
     private var processes: [UUID: Process] = [:]
     private var readerTasks: [UUID: [Task<Void, Never>]] = [:]
+    /// Between "start" and the client running (the first time it is downloaded). `stop` takes it back.
+    private var starting: Set<UUID> = []
 
     private init() {}
 
@@ -94,9 +96,11 @@ final class TunnelManager {
     }
 
     func start(serverID: UUID, port: UInt16) async {
-        guard processes[serverID] == nil else { return }
+        guard processes[serverID] == nil, starting.insert(serverID).inserted else { return }
+        defer { starting.remove(serverID) }
         do {
             let bore = try await ensureBore()
+            guard starting.contains(serverID) else { return }   // stopped while the client was downloading
             let proc = Process()
             proc.executableURL = bore
             proc.arguments = ["local", String(port), "--to", "bore.pub"]
@@ -119,11 +123,13 @@ final class TunnelManager {
 
     /// Called on app quit — bore children otherwise outlive OMNIServers.
     func stopAll() {
+        starting.removeAll()
         for (_, p) in processes { p.terminate() }
         processes.removeAll()
     }
 
     func stop(serverID: UUID) {
+        starting.remove(serverID)
         processes[serverID]?.terminate()
         processes[serverID] = nil
         readerTasks[serverID]?.forEach { $0.cancel() }

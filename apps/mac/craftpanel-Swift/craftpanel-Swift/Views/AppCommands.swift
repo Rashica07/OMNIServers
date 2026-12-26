@@ -20,7 +20,7 @@ struct CraftPanelCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Server…") { showMain(); router.showCreate = true }
+            Button("New Server…") { showMain(); router.creating = .own }
                 .keyboardShortcut("n")
             Button("Add Existing Server Folder…") { showMain(); router.showAddFolder = true }
                 .keyboardShortcut("o", modifiers: [.command, .shift])

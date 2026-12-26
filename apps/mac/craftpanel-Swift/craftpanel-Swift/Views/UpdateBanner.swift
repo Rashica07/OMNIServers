@@ -30,22 +30,22 @@ struct UpdateBanner: View {
 
     private func banner(for update: UpdateCheck) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.down.circle.fill")
-                .foregroundStyle(.tint)
-                .font(.title3)
+            Image(icon: "download")
+                .foregroundStyle(CPColor.accentSoft)
+                .font(CPFont.cardTitle(.regular))
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("OMNIServers \(update.latest ?? "") is available")
-                        .font(CPFont.display(13, weight: .semibold))
+                        .font(CPFont.body(.semibold))
                         .foregroundStyle(CPColor.ink)
                     Text("you have \(update.current)")
-                        .font(.caption)
+                        .font(CPFont.tiny())
                         .foregroundStyle(CPColor.inkFaint)
                 }
                 if let notes = update.notes, !notes.isEmpty {
                     Text(notes)
-                        .font(.caption)
+                        .font(CPFont.tiny())
                         .foregroundStyle(CPColor.inkFaint)
                         .lineLimit(3)
                 }
@@ -60,7 +60,7 @@ struct UpdateBanner: View {
                 .cpButton(.primary, size: .sm)
             }
 
-            IconButton(systemName: "xmark", size: 24, tint: .secondary) {
+            IconButton(icon: "x", size: 24, tint: .secondary, help: "Dismiss") {
                 withAnimation(.easeOut(duration: 0.15)) { dismissed = true }
             }
         }

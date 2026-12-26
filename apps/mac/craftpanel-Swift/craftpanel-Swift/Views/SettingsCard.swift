@@ -16,22 +16,19 @@ struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(CPColor.accentMuted)
-                        .frame(width: 30, height: 30)
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(CPColor.accentSoft)
-                }
+                Image(icon: symbol)
+                    .font(.system(size: 18))
+                    .foregroundStyle(CPColor.inkDim)
+                    .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(CPFont.display(14, weight: .semibold))
+                        .font(CPFont.display(16, weight: .bold))
                         .foregroundStyle(CPColor.ink)
                     if let description {
                         Text(description)
-                            .font(.caption)
+                            .font(CPFont.text(12))
                             .foregroundStyle(CPColor.inkFaint)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -45,7 +42,7 @@ struct SettingsCard<Content: View>: View {
             }
             .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 18)
         }
-        .background(CPColor.surface)
+        .background(CPColor.surface2)
         .clipShape(RoundedRectangle(cornerRadius: CPRadius.xl, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: CPRadius.xl, style: .continuous)
@@ -54,9 +51,7 @@ struct SettingsCard<Content: View>: View {
     }
 }
 
-/// A labeled checkbox/toggle row with an optional faint trailing note —
-/// the shape almost every Automation-card row uses (`<label><input
-/// type=checkbox>…</label>` on the web side).
+/// An on/off setting in a card, with room under it for the details that only matter while it is on.
 struct CardToggleRow<Trailing: View>: View {
     let label: String
     @Binding var isOn: Bool
@@ -64,20 +59,10 @@ struct CardToggleRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(label)
-                    trailing()
-                }
-                if let note {
-                    Text(note)
-                        .font(.caption2)
-                        .foregroundStyle(CPColor.inkFaint)
-                }
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $isOn) { CPRowText(title: label, hint: note) }.toggleStyle(.cp)
+            if isOn { trailing().font(CPFont.text(12)).foregroundStyle(CPColor.inkDim) }
         }
-        .toggleStyle(.checkbox)
     }
 }
 

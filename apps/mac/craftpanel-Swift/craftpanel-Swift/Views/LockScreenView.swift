@@ -1,5 +1,16 @@
 import SwiftUI
 
+/// What stands behind the PIN. Every window that shows settings or servers goes through here, so none can be forgotten.
+struct LockGate<Content: View>: View {
+    let unlocked: Bool
+    let onUnlock: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if unlocked { content() } else { LockScreenView(onUnlock: onUnlock) }
+    }
+}
+
 /// The PIN gate shown at launch when `AppLock.shared.isSet` — direct
 /// counterpart of the Tauri app's lock screen (`App.tsx`'s `locked`
 /// state). Offers Touch ID first when available, PIN always as the
@@ -13,27 +24,24 @@ struct LockScreenView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 34))
-                .foregroundStyle(CPColor.accent)
+            LogoMark(size: 64)
             VStack(spacing: 4) {
                 Text("OMNIServers is locked")
-                    .font(CPFont.display(18, weight: .semibold))
+                    .font(CPFont.section())
                     .foregroundStyle(CPColor.ink)
                 Text("Enter your PIN to continue.")
-                    .font(.callout)
+                    .font(CPFont.caption())
                     .foregroundStyle(CPColor.inkFaint)
             }
 
             VStack(spacing: 8) {
-                SecureField("PIN", text: $pin)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
+                SecureField(cp: "PIN", text: $pin)
+                    .textFieldStyle(.cp)
                     .onSubmit(tryUnlock)
                 if let errorText {
-                    Text(errorText).font(.caption).foregroundStyle(CPColor.bad)
+                    Text(errorText).font(CPFont.tiny()).foregroundStyle(CPColor.bad)
                 }
-                Button("Unlock") { tryUnlock() }
+                Button { tryUnlock() } label: { Text("Unlock").frame(maxWidth: .infinity) }
                     .cpButton(.primary)
                     .disabled(pin.isEmpty)
 
@@ -41,16 +49,19 @@ struct LockScreenView: View {
                     Button {
                         Task { await tryBiometrics() }
                     } label: {
-                        Label("Unlock with Touch ID", systemImage: "touchid")
+                        Label("Unlock with Touch ID", icon: "fingerprint-pattern")
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(CPColor.accent)
+                    .cpPlain()
+                    .foregroundStyle(CPColor.accentSoft)
                     .padding(.top, 4)
                 }
             }
         }
+        .frame(width: 240)
+        .padding(.horizontal, 48).padding(.vertical, 40)
+        .background(CPColor.overlay, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(CPColor.line))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CPColor.bg)
         .task {
             guard !triedBiometrics else { return }
             triedBiometrics = true
@@ -68,7 +79,7 @@ struct LockScreenView: View {
     }
 
     private func tryBiometrics() async {
-        guard await BiometricUnlock.authenticate(reason: "Unlock CraftPanel") else { return }
+        guard !isRunningUnitTests, await BiometricUnlock.authenticate(reason: "unlock OMNIServers") else { return }
         onUnlock()
     }
 }

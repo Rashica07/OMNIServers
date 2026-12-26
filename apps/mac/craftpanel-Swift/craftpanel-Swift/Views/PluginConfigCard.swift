@@ -14,8 +14,8 @@ struct PluginConfigSection: View {
     var body: some View {
         Group {
             if let errorText {
-                Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(CPColor.warn)
+                Label(errorText, icon: "alert")
+                    .font(CPFont.tiny()).foregroundStyle(CPColor.warn)
             } else if let views {
                 ForEach(views) { view in
                     PluginConfigCard(server: server, view: view, onSaved: reload)
@@ -37,7 +37,7 @@ private struct PluginConfigCard: View {
     let onSaved: () -> Void
 
     var body: some View {
-        SettingsCard(title: view.name, symbol: "slider.horizontal.3",
+        SettingsCard(title: view.name, symbol: "sliders",
                      description: "Detected at \(view.file) — a few common settings, visually. Everything else is still just a file, editable in Files.") {
             ForEach(view.fields) { field in
                 PluginFieldRow(server: server, pluginID: view.plugin, field: field, onSaved: onSaved)
@@ -64,7 +64,7 @@ private struct PluginFieldRow: View {
         VStack(alignment: .leading, spacing: 3) {
             switch field.kind {
             case .bool:
-                Toggle(field.label, isOn: Binding(
+                CPSwitchRow(title: field.label, divider: false, isOn: Binding(
                     get: { draft == "true" },
                     set: { newValue in
                         let s = newValue ? "true" : "false"
@@ -75,16 +75,17 @@ private struct PluginFieldRow: View {
                 .disabled(busy)
 
             case .select:
-                Picker(field.label, selection: Binding(
-                    get: { draft },
-                    set: { newValue in
-                        draft = newValue
-                        Task { await save(newValue) }
-                    }
-                )) {
-                    ForEach(field.options, id: \.self) { Text($0).tag($0) }
+                LabeledContent(field.label) {
+                    CPSelect(label: field.label, selection: Binding(
+                        get: { draft },
+                        set: { newValue in
+                            draft = newValue
+                            Task { await save(newValue) }
+                        }
+                    ), options: field.options, small: true)
+                    .frame(width: 180)
+                    .disabled(busy)
                 }
-                .disabled(busy)
 
             case .int, .text:
                 LabeledContent(field.label) {
@@ -92,22 +93,24 @@ private struct PluginFieldRow: View {
                         TextField("", text: $draft)
                             .multilineTextAlignment(field.kind == .int ? .trailing : .leading)
                             .frame(width: field.kind == .int ? 90 : 180)
-                            .font(field.kind == .int ? .system(.body, design: .monospaced) : .body)
+                            .font(field.kind == .int ? CPFont.mono(13) : CPFont.body())
+                            .controlSize(.small)
                             .disabled(busy)
                             .onSubmit { if dirty { Task { await save(draft) } } }
                         if dirty {
                             Button("Save") { Task { await save(draft) } }
+                                .cpButton(size: .sm)
                                 .disabled(busy)
                         }
                     }
                 }
             }
 
-            Text(field.hint).font(.caption).foregroundStyle(CPColor.inkFaint)
-            Text(field.key).font(.system(size: 9, design: .monospaced)).foregroundStyle(CPColor.inkGhost)
+            Text(field.hint).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
+            Text(field.key).font(CPFont.mono(11)).foregroundStyle(CPColor.inkFaint)
             if let errorText {
-                Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2).foregroundStyle(CPColor.warn)
+                Label(errorText, icon: "alert")
+                    .font(CPFont.tiny()).foregroundStyle(CPColor.warn)
             }
         }
         .padding(.vertical, 3)

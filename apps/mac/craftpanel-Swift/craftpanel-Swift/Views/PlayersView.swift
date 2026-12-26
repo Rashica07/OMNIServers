@@ -45,31 +45,21 @@ struct PlayersView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if let loadError {
-                    Label(loadError, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(CPColor.warn)
-                        .font(.callout)
-                }
-
-                HStack {
-                    Spacer()
-                    Button { Task { await refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                        .cpButton(.secondary, size: .sm)
-                        .disabled(busy)
-                }
-                rconCard
-                BroadcastCard(server: record, reachable: reachable)
-                adminCard
-                PlayerActivityCard(server: record)
-                ServerMetricsHistoryCard(server: record)
-                PlayerHistoryCard(server: record)
-                SecurityCard(server: record)
+        CPPage {
+            if let loadError {
+                Label(loadError, icon: "alert")
+                    .foregroundStyle(CPColor.warn)
+                    .font(CPFont.caption())
             }
-            .padding(16)
+
+            rconCard
+            BroadcastCard(server: record, reachable: reachable)
+            adminCard
+            PlayerActivityCard(server: record)
+            ServerMetricsHistoryCard(server: record)
+            PlayerHistoryCard(server: record)
+            SecurityCard(server: record)
         }
-        .background(CPColor.bg)
         .navigationTitle("Players")
         .task(id: record.id) {
             await refresh()
@@ -79,18 +69,18 @@ struct PlayersView: View {
     // MARK: - RCON / online
 
     private var rconCard: some View {
-        SettingsCard(title: "Remote console", symbol: "antenna.radiowaves.left.and.right",
+        SettingsCard(title: "Remote console", symbol: "terminal",
                      description: "Who's online right now, and live player management.") {
             if !isRunning {
                 Text("Start the server to manage players live. Ops, whitelist, and bans still show below.")
-                    .font(.callout)
+                    .font(CPFont.caption())
                     .foregroundStyle(CPColor.inkFaint)
             } else if let rconSettings, !rconSettings.enabled {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("RCON isn't set up for this server yet.", systemImage: "network.slash")
-                        .font(.callout.weight(.medium))
+                    Label("RCON isn't set up for this server yet.", icon: "unplug")
+                        .font(CPFont.caption(.medium))
                     Text("Setting it up enables live player management here. It only ever writes RCON-related keys.")
-                        .font(.caption)
+                        .font(CPFont.tiny())
                         .foregroundStyle(CPColor.inkFaint)
                     Button(settingUpRcon ? "Setting up…" : "Set Up RCON") {
                         Task { await setupRcon() }
@@ -101,7 +91,7 @@ struct PlayersView: View {
             } else {
                 if let online {
                     Text("\(online.online) of \(online.max) players online")
-                        .font(.caption)
+                        .font(CPFont.tiny())
                         .foregroundStyle(CPColor.inkFaint)
                     ForEach(online.players, id: \.self) { name in
                         HStack {
@@ -115,22 +105,25 @@ struct PlayersView: View {
                     }
                     if online.players.isEmpty {
                         Text("Nobody's online right now.")
-                            .font(.caption)
+                            .font(CPFont.tiny())
                             .foregroundStyle(CPColor.inkFaint)
                     }
                 } else {
                     ProgressView()
                 }
             }
+            Button { Task { await refresh() } } label: { Label("Refresh", icon: "refresh") }
+                .cpButton(.secondary, size: .sm, block: true)
+                .disabled(busy)
         }
     }
 
     // MARK: - Admin (ops / whitelist / bans / raw command)
 
     private var adminCard: some View {
-        SettingsCard(title: "Ops, whitelist & bans", symbol: "person.2.badge.gearshape",
+        SettingsCard(title: "Ops, whitelist & bans", symbol: "shield",
                      description: "Manage access lists and run raw commands.") {
-            Text("OPS").font(.caption2).foregroundStyle(CPColor.inkFaint)
+            Text("OPS").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             listRows(lists?.ops ?? [], removeAction: "deop")
             AddRow(text: $newOp, placeholder: "Player name", buttonLabel: "Op", disabled: !isRunning || busy) {
                 await act(action: "op", player: newOp) { newOp = "" }
@@ -138,15 +131,15 @@ struct PlayersView: View {
 
             Rectangle().fill(CPColor.lineSoft).frame(height: 1)
 
-            Text("WHITELIST").font(.caption2).foregroundStyle(CPColor.inkFaint)
+            Text("WHITELIST").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             if let lists {
                 HStack(spacing: 6) {
-                    Label(lists.whitelistOn ? "Whitelist is on" : "Whitelist is off", systemImage: lists.whitelistOn ? "checkmark.shield" : "shield.slash")
+                    Label(lists.whitelistOn ? "Whitelist is on" : "Whitelist is off", icon: lists.whitelistOn ? "shield-check" : "shield-off")
                     if lists.enforceWhitelist {
                         Text("(enforced)").foregroundStyle(CPColor.inkFaint)
                     }
                 }
-                .font(.caption2)
+                .font(CPFont.tiny())
                 .foregroundStyle(CPColor.inkFaint)
             }
             listRows(lists?.whitelist ?? [], removeAction: "whitelist-remove")
@@ -156,13 +149,13 @@ struct PlayersView: View {
 
             Rectangle().fill(CPColor.lineSoft).frame(height: 1)
 
-            Text("BANNED PLAYERS").font(.caption2).foregroundStyle(CPColor.inkFaint)
+            Text("BANNED PLAYERS").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             ForEach(lists?.banned ?? []) { entry in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.name)
                         if let reason = entry.reason {
-                            Text(reason).font(.caption2).foregroundStyle(CPColor.inkFaint)
+                            Text(reason).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                         }
                     }
                     Spacer()
@@ -174,9 +167,9 @@ struct PlayersView: View {
                     }
                 }
             }
-            TextField("Reason (optional)", text: $newBanReason)
-                .font(.caption)
-                .textFieldStyle(.roundedBorder)
+            TextField(cp: "Reason (optional)", text: $newBanReason)
+                .font(CPFont.tiny())
+                .textFieldStyle(.cp)
                 .disabled(!isRunning || busy)
             AddRow(text: $newBan, placeholder: "Player name", buttonLabel: "Ban", disabled: !isRunning || busy) {
                 let reason = newBanReason
@@ -187,19 +180,19 @@ struct PlayersView: View {
 
             if let lists, !lists.bannedIPs.isEmpty {
                 Rectangle().fill(CPColor.lineSoft).frame(height: 1)
-                Text("BANNED IPs").font(.caption2).foregroundStyle(CPColor.inkFaint)
+                Text("BANNED IPs").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 ForEach(lists.bannedIPs, id: \.self) { ip in
-                    Text(ip).font(.system(.caption, design: .monospaced))
+                    Text(ip).font(CPFont.mono(11))
                 }
             }
 
             Rectangle().fill(CPColor.lineSoft).frame(height: 1)
 
-            Text("RUN A COMMAND").font(.caption2).foregroundStyle(CPColor.inkFaint)
+            Text("RUN A COMMAND").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             HStack {
-                TextField("/say hello", text: $rawCommand)
-                    .font(.system(.body, design: .monospaced))
-                    .textFieldStyle(.roundedBorder)
+                TextField(cp: "/say hello", text: $rawCommand)
+                    .font(CPFont.mono(13))
+                    .textFieldStyle(.cp)
                     .disabled(!isRunning || busy)
                     .onSubmit { Task { await runRaw() } }
                 Button("Run") { Task { await runRaw() } }
@@ -207,7 +200,7 @@ struct PlayersView: View {
             }
             if let rawCommandOutput, !rawCommandOutput.isEmpty {
                 Text(rawCommandOutput)
-                    .font(.system(.caption, design: .monospaced))
+                    .font(CPFont.mono(11))
                     .foregroundStyle(CPColor.inkFaint)
                     .textSelection(.enabled)
             }
@@ -229,7 +222,7 @@ struct PlayersView: View {
             }
         }
         if names.isEmpty {
-            Text("None yet.").font(.caption2).foregroundStyle(CPColor.inkFaint)
+            Text("None yet.").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
         }
     }
 
@@ -301,8 +294,8 @@ private struct AddRow: View {
 
     var body: some View {
         HStack {
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.roundedBorder)
+            TextField(cp: placeholder, text: $text)
+                .textFieldStyle(.cp)
                 .disabled(disabled)
                 .onSubmit { Task { await action() } }
             Button(buttonLabel) {

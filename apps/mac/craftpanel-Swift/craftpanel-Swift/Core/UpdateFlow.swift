@@ -35,7 +35,7 @@ final class UpdateFlow {
 
     func installNow(dmg: URL) async {
         do {
-            Toasts.shared.show("Downloading the update…", symbol: "arrow.down.circle.fill")
+            Toasts.shared.show("Downloading the update…", symbol: "download")
             let staged = try await UpdateInstaller.prepare(dmg: dmg) { _ in }
             guard UpdateInstaller.canReplaceInPlace() else { revealManualInstall(staged); return }
             try UpdateInstaller.swapAndRelaunch(staged: staged)
@@ -47,11 +47,11 @@ final class UpdateFlow {
 
     func stageForQuit(dmg: URL, version: String) async {
         do {
-            Toasts.shared.show("Downloading the update…", detail: "It installs when you quit", symbol: "arrow.down.circle.fill")
+            Toasts.shared.show("Downloading the update…", detail: "It installs when you quit", symbol: "download")
             let staged = try await UpdateInstaller.prepare(dmg: dmg) { _ in }
             guard UpdateInstaller.canReplaceInPlace() else { revealManualInstall(staged); return }
             stagedForQuit = staged
-            Toasts.shared.show("OMNIServers \(version) is ready", detail: "It installs when you quit", symbol: "arrow.down.circle.fill")
+            Toasts.shared.show("OMNIServers \(version) is ready", detail: "It installs when you quit", symbol: "download")
         } catch {
             Toasts.shared.error("Couldn't download the update", detail: error.localizedDescription)
         }
@@ -109,7 +109,7 @@ final class UpdateFlow {
 
     private func installLauncher(existing: URL?, updating: Bool) async -> Bool {
         do {
-            Toasts.shared.show(updating ? "Updating OMNI Launcher…" : "Downloading OMNI Launcher…", detail: "This takes a moment", symbol: "arrow.down.circle.fill")
+            Toasts.shared.show(updating ? "Updating OMNI Launcher…" : "Downloading OMNI Launcher…", detail: "This takes a moment", symbol: "download")
             let release = try await LauncherInstaller.latest()
             _ = try await LauncherInstaller.download(release, existing: existing) { _ in }
             Toasts.shared.show(updating ? "OMNI Launcher updated" : "OMNI Launcher installed", detail: release.tag.replacingOccurrences(of: "omni-launcher-", with: ""))

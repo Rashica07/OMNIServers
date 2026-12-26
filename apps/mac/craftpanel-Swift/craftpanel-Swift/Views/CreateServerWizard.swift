@@ -1,826 +1,591 @@
 import SwiftUI
-import AppKit
 import SwiftData
 
-/// Create a server from scratch — pick a loader, a Minecraft version,
-/// name it, and go. Direct UI counterpart of `CreateServerModal.tsx`,
-/// backed by `Provisioner`. See that Core file's own doc comment for
-/// what's deliberately not covered yet (Bedrock provisioning, modpacks).
+/// The "New server" window: one way through it for every kind of server (docs/design.md, section 7). It only draws
+/// `CreateModel`; the choices and words are in `CreateFlow`. `CreateWizardWindow.axaml` in the Windows/Linux app looks
+/// the same.
 struct CreateServerWizard: View {
-    var startInModpackMode = false
     let onCreated: (ServerRecord) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-
-    private enum Step { case loader, version, modpack, details, working }
-    @Query private var existingServers: [ServerRecord]
+    @State private var model: CreateModel
+    @Query private var servers: [ServerRecord]
     @Environment(ProcessManager.self) private var processes
-    @State private var players = 4
-    @State private var ramWarnings: [RamAdvisor.Warning] = []
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var still
 
-    // Modpack flow (Tauri: "Browse a modpack instead").
-    @State private var modpackMode = false
-    /// Set when a non-Minecraft game (Terraria) was picked: no version step, its own download.
-    @State private var game: ServerType?
-    @State private var packQuery = ""
-    @State private var packResults: [Modpacks.Hit] = []
-    @State private var packLoading = false
-    @State private var pickedPack: Modpacks.Hit?
+    init(_ start: CreateModel.Start = .own, onCreated: @escaping (ServerRecord) -> Void) {
+        self.init(CreateModel(start), onCreated: onCreated)
+    }
+    /// For tests and pictures.
+    init(_ model: CreateModel, onCreated: @escaping (ServerRecord) -> Void) {
+        _model = State(initialValue: model); self.onCreated = onCreated
+    }
 
-    // "Your world" starting settings (applied after first boot, line-preserving).
-    @State private var seed = ""
-    @State private var gamemode = "survival"
-    @State private var difficulty = "normal"
-    @State private var motd = ""
-    @State private var maxPlayers = 20
-    @State private var step: Step = .loader
-    /// Set when the user picks the full-width OMNIHost hero card.
-    @State private var pickedOmniHost = false
-
-    @State private var loader: Loader = .paper
-    @State private var versions: [VersionInfo] = []
-    @State private var loadingVersions = false
-    @State private var versionsError: String?
-    /// The raw id from `Provisioner.listVersions` — for Forge/NeoForge
-    /// this already carries the loader build (e.g. "1.20.1-47.2.0" /
-    /// "21.1.172"); `Provisioner.deriveMcVersion` recovers the MC
-    /// version from it at creation time. Matches `CreateServerModal.tsx`
-    /// exactly: one version list per loader, not a separate two-step
-    /// MC-version-then-loader-build picker.
-    @State private var versionID: String?
-    @State private var showUnstable = false
-    @State private var versionQuery = ""
-
-    @State private var name = ""
-    @State private var parentDir: URL?
-    @State private var ramMB: Double = Double(AppDefaults.defaultRAMMB)
-    @State private var javaPath: String = AppDefaults.defaultJavaPath
-
-    @State private var progressMessage = ""
-    @State private var progressPct: Int?
-    @State private var errorText: String?
+    /// 700 by 720, and lower on a small screen.
+    static func height(screen: CGFloat) -> CGFloat { min(720, max(520, screen - 80)) }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if step != .working { WizardSteps(current: stepIndex, labels: ["Type", "Version", "Setup"]) }
-                Group {
-                    switch step {
-                    case .loader: loaderStep
-                    case .version: versionStep
-                    case .modpack: modpackStep
-                    case .details: detailsStep
-                    case .working: workingStep
-                    }
-                }
-                .id(step)
-                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                        removal: .opacity))
-            }
-            .animation(.easeInOut(duration: 0.28), value: step)
-            .background(CPColor.bg)
-            .navigationTitle("Create Server")
-            .ramWarningConfirmation($ramWarnings) { Task { await create() } }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if step != .working {
-                        Button("Cancel") { dismiss() }
-                    }
+        VStack(spacing: 0) {
+            header
+            Group {
+                switch model.step {
+                case .type: CreateTypeStep(model: model)
+                case .version: CreateVersionStep(model: model)
+                case .mode: CreateModeStep(model: model)
+                case .pack: CreatePackStep(model: model)
+                case .setup: CreateSetupStep(model: model)
+                case .working: working
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .id(model.step)
+            .transition(.cpPage(still: still))
+            if model.step != .working { footer }
         }
-        .frame(minWidth: 560, minHeight: 520)
-        .task {
-            if parentDir == nil {
-                parentDir = Self.defaultServersDir()
+        .animation(CPMotion.hover, value: model.step)
+        .frame(minWidth: 560, idealWidth: 700, minHeight: 520, idealHeight: Self.height(screen: NSScreen.main?.visibleFrame.height ?? 900))
+        .background(CPColor.solid)
+        .interactiveDismissDisabled(model.step == .working)
+        .sheet(isPresented: Binding(get: { model.question != nil }, set: { if !$0 { model.question = nil } })) { CreateQuestionView(model: model) }
+        .onAppear {
+            fill()
+            model.done = { onCreated($0); dismiss() }
+            model.appeared()
+        }
+        .onChange(of: servers.count) { fill() }
+    }
+
+    /// What the model has to know about the servers that are already there.
+    private func fill() {
+        model.hasServers = !servers.isEmpty
+        model.takenPorts = Set(servers.map { NetworkInfo.port(serverDir: URL(fileURLWithPath: $0.path)) })
+        model.othersMB = servers.filter { processes.isRunning($0.id) }.reduce(0) { $0 + Int($1.ramMB) }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.title).font(CPFont.display(24)).tracking(-0.48).foregroundStyle(CPColor.ink).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(CreateFlow.hint(model.step)).font(CPFont.text(13)).foregroundStyle(CPColor.inkDim)
             }
-            if startInModpackMode, step == .loader { modpackMode = true; step = .modpack }
+            Spacer(minLength: 0)
+            if model.step != .working {
+                Button { dismiss() } label: {
+                    Image(icon: "x").font(.system(size: 14, weight: .semibold)).foregroundStyle(CPColor.inkDim)
+                        .frame(width: 32, height: 32).background(CPColor.surface3, in: Circle())
+                }
+                .cpTap(radius: 16).iconHelp("Close").keyboardShortcut(.cancelAction)
+            }
         }
+        .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 16)
     }
 
-    private var stepIndex: Int {
-        switch step {
-        case .loader, .modpack: 0
-        case .version: 1
-        case .details, .working: 2
+    private var footer: some View {
+        VStack(spacing: 12) {
+            if model.step == .setup {
+                if let error = model.error { CPBanner(tone: .bad, title: "Couldn't create the server", message: error) }
+                if model.refused { CPBanner(tone: .warn, title: "Nothing was created", message: CreatePermission.refused) }
+                if CreateFlow.needsEula(model.choice) { EulaRow(accepted: $model.eula) }
+            }
+            CreateStepBar(count: model.steps.count, at: model.place, missing: model.missing, last: model.last, enterGoesOn: model.step != .pack,
+                          back: model.back, next: model.next)
         }
+        .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 24)
     }
 
-    // MARK: - Step 1: loader
+    private var working: some View {
+        VStack(spacing: 20) {
+            // the picture breathes while the server is being made
+            LogoMark(size: 72)
+                .phaseAnimator(still ? [1.0] : [1.0, 0.45]) { mark, shown in mark.opacity(shown) } animation: { _ in .easeInOut(duration: 1.1) }
+            CPProgressBar(share: model.progress.pct.map { Double($0) / 100 }).frame(maxWidth: 360)
+            Text(model.progress.line).font(CPFont.text(13)).foregroundStyle(CPColor.inkDim).monospacedDigit().multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
 
-    private var loaderStep: some View {
+// MARK: - The steps
+
+private struct CreateTypeStep: View {
+    let model: CreateModel
+
+    var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("What kind of server?").font(CPFont.display(20, weight: .semibold)).foregroundStyle(CPColor.ink)
-                    Text("Not sure? Paper is a safe pick for most friend groups.")
-                        .font(.callout).foregroundStyle(CPColor.inkFaint)
-                }
-                // ── Full-width OMNIHost hero card ──────────────────────────────
-                OmniHostHeroCard {
-                    pickedOmniHost = true
-                    game = .omnihost
-                    modpackMode = false
-                    name = "My OMNIHost Server"
-                    step = .details
-                }
-                // ── Standard two-column type grid ─────────────────────────────
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(Loader.allCases) { l in
-                        LoaderCard(loader: l, blurb: loaderBlurb(l), recommended: l == .paper) {
-                            loader = l
-                            modpackMode = false
-                            Task { await loadVersions() }
-                            step = .version
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(CreateFlow.groups, id: \.title) { group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(group.title).font(CPFont.text(12, weight: .medium)).foregroundStyle(CPColor.inkFaint).accessibilityAddTraits(.isHeader)
+                        CreateBlock(rows: group.rows, items: group.choices, chosen: group.choices.firstIndex { $0.id == model.choice }) { c, corners, on in
+                            CreateCard(choice: c, on: on, cannot: CreateFlow.cannot(c.id, mac: true), corners: corners) { model.choose(c.id) } next: { model.next() }
                         }
                     }
-                    PackCard {
-                        modpackMode = true
-                        step = .modpack
-                    }
-                    GameCard(type: .fivem, blurb: "GTA V multiplayer. Needs a Windows or Linux PC, so it can't run on a Mac.", note: "Windows & Linux only", disabled: true) {}
-                    GameCard(type: .terraria, blurb: "The sandbox adventure. Make a new server that creates its own world, or add an existing one.", note: "Windows, Mac & Linux", disabled: false) {
-                        game = .terraria; modpackMode = false
-                        name = "My Terraria Server"
-                        step = .details
-                    }
                 }
             }
-            .padding(20)
-        }
-        .background(CPColor.bg)
-    }
-
-    private func loaderBlurb(_ l: Loader) -> String {
-        switch l {
-        case .vanilla: "Straight from Mojang — no plugins, no mods."
-        case .paper: "Vanilla-compatible, built for plugins and performance."
-        case .fabric: "Lightweight modding, fast updates to new Minecraft versions."
-        case .forge: "The long-established modding platform — the widest mod library."
-        case .neoforge: "A modern fork of Forge, actively chasing new versions."
+            .padding(.horizontal, 24).padding(.vertical, 2)
         }
     }
+}
 
-    // MARK: - Step 2b: modpack
+private struct CreateModeStep: View {
+    let model: CreateModel
 
-    private var modpackStep: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Search Modrinth modpacks", text: $packQuery)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { Task { await searchPacks() } }
-                .padding(.horizontal, 16)
-            if packLoading {
-                CPStateBlock(state: .loading, title: "Searching…")
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(packResults) { p in
-                            Button {
-                                pickedPack = p
-                                if name.isEmpty || name == pickedPack?.title { name = p.title }
-                            } label: {
-                                HStack(alignment: .top, spacing: 10) {
-                                    AsyncImage(url: p.iconURL.flatMap(URL.init(string:))) { img in img.resizable() } placeholder: {
-                                        RoundedRectangle(cornerRadius: 6).fill(CPColor.surface3)
-                                    }
-                                    .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 6))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(p.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(CPColor.ink)
-                                        Text(p.description).font(.system(size: 11)).foregroundStyle(CPColor.inkFaint).lineLimit(2)
-                                    }
-                                    Spacer()
-                                    if pickedPack?.id == p.id { Image(systemName: "checkmark").foregroundStyle(CPColor.accent) }
-                                }
-                                .padding(8)
-                                .background(pickedPack?.id == p.id ? CPColor.surface3 : .clear, in: RoundedRectangle(cornerRadius: CPRadius.sm))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                }
-            }
-            Button("Continue") { step = .details }
-                .cpButton(.primary, block: true)
-                .disabled(pickedPack == nil)
-                .padding(16)
-        }
-        .background(CPColor.bg)
-        .task { if packResults.isEmpty { await searchPacks() } }
-        .toolbar {
-            ToolbarItem(placement: .navigation) { Button("Back") { step = .loader } }
-        }
-    }
-
-    private func searchPacks() async {
-        packLoading = true
-        defer { packLoading = false }
-        packResults = (try? await Modpacks.search(packQuery)) ?? []
-    }
-
-    // MARK: - Step 2: version
-
-    private var versionStep: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if loadingVersions {
-                CPStateBlock(state: .loading, title: "Loading \(loader.label) versions…")
-            } else if let versionsError {
-                CPBanner(tone: .bad, message: versionsError)
-                    .padding(.horizontal, 16)
-            } else {
-                HStack {
-                    Toggle("Show snapshots / betas", isOn: $showUnstable).toggleStyle(.checkbox)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                TextField("Search versions", text: $versionQuery)
-                    .textFieldStyle(.roundedBorder)
-                    .padding(.horizontal, 16)
-
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(filteredVersions) { v in
-                            HStack {
-                                Text(v.id).font(.system(.body, design: .monospaced))
-                                if v.kind != "release" {
-                                    Text(v.kind).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if versionID == v.id {
-                                    Image(systemName: "checkmark").foregroundStyle(CPColor.accent)
-                                }
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 7)
-                            .background(versionID == v.id ? CPColor.surface3 : .clear)
-                            .clipShape(RoundedRectangle(cornerRadius: CPRadius.sm, style: .continuous))
-                            .contentShape(Rectangle())
-                            .onTapGesture { versionID = v.id }
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                }
-            }
-
-            Button("Continue") { step = .details }
-                .cpButton(.primary, block: true)
-                .disabled(versionID == nil)
-                .padding(16)
-        }
-        .background(CPColor.bg)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button("Back") { step = .loader }
-            }
-        }
-    }
-
-    /// Matches `visibleVersions` in `CreateServerModal.tsx`: filter to
-    /// releases unless snapshots/betas are toggled on, then a plain
-    /// substring search — no separate MC-version derivation here, that
-    /// only matters once a version is actually picked.
-    private var filteredVersions: [VersionInfo] {
-        let base = showUnstable ? versions : versions.filter { $0.kind == "release" }
-        let q = versionQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? base : base.filter { $0.id.lowercased().contains(q) }
-    }
-
-    private func loadVersions() async {
-        loadingVersions = true; versionsError = nil; versionID = nil; versionQuery = ""
-        defer { loadingVersions = false }
-        do {
-            versions = try await Provisioner.listVersions(loader)
-        } catch {
-            versionsError = error.localizedDescription
-        }
-    }
-
-    // MARK: - Step 3: details
-
-    private var detailsStep: some View {
+    var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                SettingsCard(title: "Setup", symbol: "slider.horizontal.3") {
-                    CPField(label: "Name") {
-                        TextField("Name", text: $name).textFieldStyle(.roundedBorder)
-                    }
-                    CPField(label: "Location") {
-                        HStack {
-                            Text(parentDir?.path ?? "Choose a location…")
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Button("Change…") { pickFolder() }
-                                .cpButton(.secondary, size: .sm)
-                        }
-                    }
-                    if game == nil {
-                        CPField(label: "Java path") {
-                            TextField("Java path", text: $javaPath)
-                                .font(.system(.body, design: .monospaced))
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        RamPicker(ramMB: $ramMB, kind: ramKind, players: $players, otherAllocatedMB: runningAllocatedMB)
-                            .padding(.top, 4)
-                    } else if pickedOmniHost {
-                        HStack(spacing: 6) {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color(red: 0.910, green: 0.706, blue: 0.310)) // Gold #E8B44F
-                            Text("Native engine (PumpkinMC), no Java needed. Downloaded once, about 100 MB.")
-                                .font(.caption).foregroundStyle(CPColor.inkFaint)
-                        }
-                        .padding(.vertical, 4)
-                        Label("Experimental: mobs, villagers and advancements aren't finished yet, and Fabric mods won't run. Best for lobbies, creative and build servers.", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(CPColor.warn)
-                        RamPicker(ramMB: $ramMB, kind: ramKind, players: $players, otherAllocatedMB: runningAllocatedMB)
-                            .padding(.top, 4)
-                    }
-                }
+            CreateBlock(rows: [2, 2], items: CreateFlow.gameModes, chosen: CreateFlow.gameModes.firstIndex(of: model.mode)) { m, corners, on in
+                CreateCard(choice: .init(id: m.id, name: m.name, icon: m.icon, blurb: m.blurb), on: on, corners: corners) { model.choose(m) } next: { model.next() }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 2)
+        }
+    }
+}
 
-                if !modpackMode && (game == nil || pickedOmniHost) {
-                    SettingsCard(title: "Your world", symbol: "globe.europe.africa") {
-                        CPField(label: "Seed", hint: "Blank = random") {
-                            TextField("", text: $seed).textFieldStyle(.roundedBorder)
-                        }
-                        HStack(spacing: 12) {
-                            CPField(label: "Gamemode") {
-                                Picker("", selection: $gamemode) {
-                                    ForEach(["survival", "creative", "adventure", "spectator"], id: \.self) { Text($0.capitalized) }
-                                }.labelsHidden()
-                            }
-                            CPField(label: "Difficulty") {
-                                Picker("", selection: $difficulty) {
-                                    ForEach(["peaceful", "easy", "normal", "hard"], id: \.self) { Text($0.capitalized) }
-                                }.labelsHidden()
-                            }
-                            CPField(label: "Max players") {
-                                Stepper("\(maxPlayers)", value: $maxPlayers, in: 1...200)
-                            }
-                        }
-                        .padding(.top, 8)
-                        CPField(label: "Message of the day", hint: "Shown in your friends' server list") {
-                            TextField("A Minecraft Server", text: $motd).textFieldStyle(.roundedBorder)
-                        }
-                        .padding(.top, 8)
+private struct CreateVersionStep: View {
+    @Bindable var model: CreateModel
+
+    var body: some View {
+        let shown = model.shownVersions
+        VStack(spacing: 12) {
+            HStack(spacing: 16) {
+                CPSearchField(prompt: "Search versions", text: $model.versionQuery)
+                Toggle("Test versions too", isOn: $model.unstable).toggleStyle(.cpCheck).fixedSize()
+            }
+            if model.loadingVersions {
+                CPSkeleton(rows: 6).accessibilityLabel("Loading versions")
+            } else if let error = model.versionsError {
+                CPBanner(tone: .bad, title: "Couldn't load the versions", message: error) {
+                    Button("Try again") { Task { await model.loadVersions(again: true) } }.cpButton(size: .sm)
+                }
+            } else if shown.isEmpty {
+                CPEmptyState(icon: "search", title: "No version found", message: "Try a shorter number, or tick “Test versions too”.", compact: true)
+            } else {
+                CreateRows(items: shown, chosen: shown.firstIndex { $0.id == model.version }) { v, on, corners in
+                    CreateRow(on: on, height: 46, corners: corners) { model.choose(version: v.id) } next: { model.next() } content: {
+                        Text(v.id).font(CPFont.text(14, weight: on ? .semibold : .medium)).monospacedDigit().foregroundStyle(CPColor.ink)
+                        if v.kind != "release" { CPTag(v.kind) }
                     }
                 }
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+}
 
-                if let errorText {
-                    CPBanner(tone: .bad, message: errorText)
-                }
+private struct CreatePackStep: View {
+    @Bindable var model: CreateModel
 
-                Button {
-                    if game != nil { Task { await create() }; return }
-                    ramWarnings = RamAdvisor.warnings(chosenMB: Int(ramMB), kind: ramKind, players: players,
-                                                      system: .current(), otherAllocatedMB: runningAllocatedMB)
-                    if ramWarnings.isEmpty { Task { await create() } }
-                } label: {
-                    Text(modpackMode ? "Create from \(pickedPack?.title ?? "modpack")" : pickedOmniHost ? "Create OMNIHost Server" : "Create \(game?.label ?? loader.label) Server")
+    var body: some View {
+        VStack(spacing: 12) {
+            CPSearchField(prompt: "Search modpacks, then press Enter", text: $model.packQuery) { Task { await model.searchPacks() } }
+            if model.loadingPacks {
+                CPSkeleton(rows: 6).accessibilityLabel("Searching")
+            } else if let error = model.packsError {
+                CPBanner(tone: .bad, title: "Couldn't reach Modrinth", message: error) {
+                    Button("Try again") { Task { await model.searchPacks() } }.cpButton(size: .sm)
                 }
-                .cpButton(.primary, block: true)
-                .disabled(effectiveName.isEmpty || parentDir == nil)
+            } else if model.packs.isEmpty {
+                CPEmptyState(icon: "package", title: "No modpack found", message: "Try another word.", compact: true)
+            } else {
+                CreateRows(items: model.packs, chosen: model.packs.firstIndex { $0.id == model.pack?.id }) { p, on, corners in
+                    CreateRow(on: on, height: 72, corners: corners) { model.choose(p) } next: { model.next() } content: {
+                        AsyncImage(url: p.iconURL.flatMap(URL.init(string:))) { $0.resizable() } placeholder: { CPColor.surface3 }
+                            .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.title).font(CPFont.text(14, weight: .semibold)).foregroundStyle(CPColor.ink).lineLimit(1)
+                            Text(p.description).font(CPFont.text(12)).foregroundStyle(CPColor.inkDim).lineLimit(2)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+}
+
+private struct CreateSetupStep: View {
+    @Bindable var model: CreateModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                SettingsCard(title: "Setup", symbol: "sliders") {
+                    CPField(label: "Name") { TextField(cp: "My server", text: $model.name).textFieldStyle(.cp) }
+                    CPField(label: "Where it goes") {
+                        HStack(spacing: 8) {
+                            Text(verbatim: model.dir.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                                .font(CPFont.mono(12)).foregroundStyle(CPColor.inkDim).lineLimit(1).truncationMode(.middle)
+                                .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: CPControl.height, alignment: .leading)
+                                .modifier(CPFieldBox()).help(model.dir.path)
+                            Button("Change…") { if let url = pickFolder() { model.parent = url } }.cpButton()
+                        }
+                    }
+                    if CreateFlow.needsJava(model.choice) {
+                        CPField(label: "Java", hint: "Leave it as it is: OMNIServers finds the right Java, and installs it if you have none.") {
+                            TextField(cp: "java", text: $model.javaPath).font(CPFont.mono(12)).textFieldStyle(.cp)
+                        }
+                    }
+                }
+                if CreateFlow.needsJava(model.choice) {
+                    SettingsCard(title: "Memory", symbol: "memory") {
+                        RamPicker(ramMB: $model.ramMB, kind: model.ramKind, players: $model.players, follows: $model.followsMemory, otherAllocatedMB: model.othersMB)
+                    }
+                }
+                if CreateFlow.hasWorldSettings(model.choice) { world }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 2)
+        }
+    }
+
+    private var world: some View {
+        SettingsCard(title: "Your world", symbol: "globe") {
+            CPField(label: "Seed", hint: "The number a world grows from. Empty means a surprise.") { TextField("", text: $model.world.seed).textFieldStyle(.cp) }
+            HStack(alignment: .top, spacing: 12) {
+                CPField(label: "Game mode") {
+                    CPSelect(label: "Game mode", selection: $model.world.gamemode, options: ["survival", "creative", "adventure", "spectator"], capitalized: true)
+                }
+                CPField(label: "Difficulty") {
+                    CPSelect(label: "Difficulty", selection: $model.world.difficulty, options: ["peaceful", "easy", "normal", "hard"], capitalized: true)
+                }
+                CPField(label: "Most players") { CPStepper(value: $model.world.maxPlayers, range: 1...1000, label: "Most players", tall: true) }.fixedSize()
+            }
+            CPField(label: "Message", hint: "Your friends see it under the server's name in their list.") {
+                TextField(cp: "A Minecraft Server", text: $model.world.motd).textFieldStyle(.cp)
+            }
+        }
+    }
+
+    private func pickFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
+        panel.prompt = "Choose"; panel.message = "Where should the server's folder go?"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+// MARK: - The parts
+
+/// A block of cards to choose one from.
+private struct CreateBlock<Item: Identifiable, Card: View>: View {
+    let rows: [Int]
+    let items: [Item]
+    let chosen: Int?
+    @ViewBuilder let card: (Item, RectangleCornerRadii, Bool) -> Card
+
+    var body: some View {
+        let corners = CPCorners.block(rows, chosen: chosen)
+        CPBlock(rows: rows) { ForEach(Array(items.enumerated()), id: \.element.id) { i, item in card(item, corners[i], i == chosen) } }
+    }
+}
+
+/// Rows to choose one from, 3 apart, with the corners of the sidebar.
+private struct CreateRows<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    let chosen: Int?
+    @ViewBuilder let row: (Item, Bool, RectangleCornerRadii) -> Row
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: CPSidebar.gap) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                    let c = CPCorners.column(i, of: items.count, chosen: chosen, pill: CPSidebar.rowHeight / 2)
+                    row(item, i == chosen, .init(top: c.top, bottom: c.bottom))
+                }
+            }
+            .padding(.bottom, 2)
+        }
+    }
+}
+
+/// The tick at the right of what is chosen, so it isn't told by the colour alone.
+private struct ChosenTick: View {
+    let on: Bool
+    var body: some View {
+        Image(icon: "check").font(.system(size: 12, weight: .bold)).foregroundStyle(CPColor.solid)
+            .frame(width: 20, height: 20).background(CPColor.ink, in: Circle()).opacity(on ? 1 : 0)
+    }
+}
+
+/// just UI's `is-selected` round anything that can be chosen.
+private struct ChoiceSurface: ViewModifier {
+    let on: Bool
+    let corners: RectangleCornerRadii
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        let shape = UnevenRoundedRectangle(cornerRadii: corners, style: .circular)
+        content
+            .background(on ? CPColor.surface4 : hovering && enabled ? CPColor.surface3 : CPColor.surface2, in: shape)
+            .overlay(shape.strokeBorder(on ? CPColor.lineStrong : CPColor.line, lineWidth: 1))
+            .contentShape(shape)
+            .onHover { hovering = $0 }
+            .animation(CPMotion.hover, value: hovering)
+            .animation(CPMotion.hover, value: on)
+    }
+}
+
+/// One click chooses, a double click also goes on.
+@MainActor private func pressed(_ choose: () -> Void, _ next: () -> Void) {
+    choose()
+    if NSApp.currentEvent?.clickCount == 2 { next() }
+}
+
+private struct CreateRow<Content: View>: View {
+    let on: Bool
+    let height: CGFloat
+    let corners: RectangleCornerRadii
+    let choose: () -> Void
+    let next: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Button { pressed(choose, next) } label: {
+            HStack(spacing: 12) {
+                content()
+                Spacer(minLength: 0)
+                ChosenTick(on: on)
+            }
+            .padding(.horizontal, 14).frame(height: height)
+            .modifier(ChoiceSurface(on: on, corners: corners))
+        }
+        .cpPlain(corners: corners, ringInside: true)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A kind of server: what it is, and for Minecraft how fast it runs and whether it takes plugins and mods.
+private struct CreateCard: View {
+    let choice: CreateFlow.Choice
+    let on: Bool
+    var cannot: String?
+    let corners: RectangleCornerRadii
+    let choose: () -> Void
+    let next: () -> Void
+    @State private var shakes: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        Button { pressed(choose, next) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(icon: choice.icon).font(.system(size: 18)).foregroundStyle(CPColor.ink).frame(width: 18, height: 18)
+                    Text(choice.name).font(CPFont.text(15, weight: .semibold)).foregroundStyle(CPColor.ink).lineLimit(1)
+                    if let tag = choice.tag { CPTag(tag) }
+                    Spacer(minLength: 0)
+                    ChosenTick(on: on)
+                }
+                .opacity(cannot == nil ? 1 : 0.4)
+                Text(choice.blurb).font(CPFont.text(12)).foregroundStyle(CPColor.inkDim).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true).opacity(cannot == nil ? 1 : 0.4)
+                Spacer(minLength: 0)
+                if let cannot {
+                    Label(cannot, icon: "ban").font(CPFont.text(12)).foregroundStyle(CPColor.inkDim)
+                } else if let speed = choice.speed {
+                    facts(speed)
+                }
             }
             .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(ChoiceSurface(on: on, corners: corners))
         }
-        .background(CPColor.bg)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button("Back") { if game != nil { game = nil; pickedOmniHost = false; step = .loader } else { step = modpackMode ? .modpack : .version } }
+        .cpPlain(corners: corners, ringInside: true)
+        .allowsHitTesting(cannot == nil)
+        .focusable(cannot == nil)
+        .overlay {
+            // a press on one that can't run here shakes it: the reason is written on the card
+            if cannot != nil, !still {
+                Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.linear(duration: 0.3)) { shakes += 1 } }
             }
         }
-        .onAppear {
-            if name.isEmpty { name = "\(loader.label) \(derivedMcVersion ?? "")".trimmingCharacters(in: .whitespaces) }
-        }
+        .modifier(ShakeEffect(shakes: shakes))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { if cannot == nil { choose() } }
     }
 
-    private var derivedMcVersion: String? {
-        versionID.map { Provisioner.deriveMcVersion(loader: loader, versionID: $0) }
-    }
-
-    private var effectiveName: String {
-        name.trimmingCharacters(in: .whitespaces)
-    }
-
-    private var destinationDir: URL? {
-        guard let parentDir else { return nil }
-        let safe = effectiveName.isEmpty ? loader.label : effectiveName
-        return parentDir.appending(path: safe.replacingOccurrences(of: "/", with: "-"))
-    }
-
-    private func pickFolder() {
-        let panel = NSOpenPanelBridge.folderPicker()
-        if let url = panel { parentDir = url }
-    }
-
-    /// `~/Documents/CraftPanel Servers` — most people never have to deal
-    /// with a folder picker at all. Direct port of `default_servers_dir`.
-    static func defaultServersDir() -> URL? {
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        let dir = docs.appending(path: "CraftPanel Servers")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    // MARK: - Step 4: working
-
-    private var workingStep: some View {
-        VStack(spacing: 18) {
-            VStack(spacing: 14) {
-                Image(systemName: errorText == nil ? "shippingbox.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 28)).foregroundStyle(errorText == nil ? CPColor.accent : CPColor.warn)
-                    .symbolEffect(.pulse, isActive: errorText == nil)
-                Text(errorText == nil ? "Setting up \(effectiveName.isEmpty ? loader.label : effectiveName)" : "Setup stopped")
-                    .font(CPFont.display(18, weight: .semibold)).foregroundStyle(CPColor.ink)
-                ProgressView(value: progressPct.map { Double($0) / 100 })
-                    .tint(CPColor.accent).frame(maxWidth: 320)
-                    .animation(.easeOut(duration: 0.3), value: progressPct)
-                Text(progressMessage + (progressPct.map { " · \($0)%" } ?? ""))
-                    .font(.callout).foregroundStyle(CPColor.inkFaint).monospacedDigit()
-                if let errorText {
-                    CPBanner(tone: .bad, message: errorText).frame(maxWidth: 360)
-                    Button("Back") { step = .details }.cpButton(.secondary)
-                } else {
-                    Text("This can take a minute the first time. You can leave this window open.")
-                        .font(.caption).foregroundStyle(CPColor.inkGhost)
-                }
+    private func facts(_ speed: Int) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Text("Speed").fixedSize()
+                HStack(spacing: 2) { ForEach(0..<5) { i in Capsule().fill(i < speed ? CPColor.inkDim : CPColor.surface4).frame(width: 8, height: 4) } }
             }
-            .padding(28)
-            .frame(maxWidth: 420)
-            .background(CPColor.surface, in: RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.lineSoft))
+            Spacer(minLength: 0)
+            Label("Plugins", icon: choice.plugins ? "check" : "x").opacity(choice.plugins ? 1 : 0.55)
+            Label("Mods", icon: choice.mods ? "check" : "x").opacity(choice.mods ? 1 : 0.55)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CPColor.bg)
+        .font(CPFont.text(11, weight: .medium)).foregroundStyle(CPColor.inkDim).labelStyle(CreateFactStyle()).lineLimit(1)
     }
 
-    private var ramKind: RamAdvisor.Kind {
-        if pickedOmniHost { return .bedrock }  // native binary — same low footprint as Bedrock
-        return modpackMode ? .modpack : (loader == .forge || loader == .neoforge) ? .modded : .vanillaLike
-    }
-
-    private var runningAllocatedMB: Int {
-        existingServers.filter { processes.isRunning($0.id) }.reduce(0) { $0 + Int($1.ramMB) }
-    }
-
-    private var takenPorts: Set<UInt16> {
-        Set(existingServers.map { NetworkInfo.port(serverDir: URL(fileURLWithPath: $0.path)) })
-    }
-
-    private func createFromModpack() async {
-        guard let pack = pickedPack, let dir = destinationDir else { return }
-        errorText = nil
-        step = .working
-        progressMessage = "Getting ready…"
-        do {
-            let created = try await Modpacks.create(projectID: pack.projectID, dir: dir, name: effectiveName, ramMB: UInt32(ramMB),
-                                                    javaPath: javaPath, takenPorts: takenPorts) { p in
-                Task { @MainActor in progressMessage = p.message; progressPct = p.pct }
-            }
-            let record = ServerRecord(name: effectiveName, path: dir.path, serverType: created.serverType,
-                                      launchTarget: created.launchTarget, mcVersion: created.mcVersion,
-                                      javaPath: created.javaPath, ramMB: UInt32(ramMB))
-            Attribution.stamp(serverDir: dir, origin: "created")
-            onCreated(record)
-            dismiss()
-        } catch {
-            errorText = error.localizedDescription
-            step = .details
-        }
-    }
-
-    private func createGame() async {
-        guard let dir = destinationDir else { return }
-        errorText = nil
-        step = .working
-        progressMessage = "Getting ready…"
-        progressPct = nil
-        do {
-            let created = try await GameInstaller.createTerraria(dir: dir, name: effectiveName.isEmpty ? "Terraria" : effectiveName) { p in
-                Task { @MainActor in progressMessage = p.message; progressPct = p.pct }
-            }
-            let record = ServerRecord(
-                name: effectiveName.isEmpty ? "Terraria" : effectiveName, path: dir.path, serverType: created.serverType,
-                launchTarget: created.launchTarget, mcVersion: nil, javaPath: "", ramMB: UInt32(ramMB)
-            )
-            Attribution.stamp(serverDir: dir, origin: "created")
-            onCreated(record)
-            dismiss()
-        } catch {
-            errorText = error.localizedDescription
-            step = .details
-        }
-    }
-
-    /// Create an OMNIHost server: download the engine if this Mac doesn't have it yet, write
-    /// `pumpkin.toml` from the settings above, and register the server.
-    private func createOmniHost() async {
-        guard let dir = destinationDir else { return }
-        errorText = nil
-        step = .working
-        progressMessage = "Preparing the OMNIHost engine…"
-        progressPct = nil
-        do {
-            let engine = try await PumpkinEngine.ensureInstalled { p in
-                Task { @MainActor in progressMessage = p.message; progressPct = p.pct }
-            }
-            progressMessage = "Creating OMNIHost server…"
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let port = Provisioner.pickFreePort(taken: takenPorts) ?? 25565
-            let settings = PumpkinConfig.Settings(
-                motd: motd, port: port, maxPlayers: maxPlayers,
-                gamemode: gamemode, difficulty: difficulty, seed: seed)
-            try PumpkinConfig.render(settings).write(to: dir.appending(path: PumpkinConfig.fileName), atomically: true, encoding: .utf8)
-            BrandingManager.installOmniHostIcon(serverDir: dir)
-            let record = ServerRecord(
-                name: effectiveName.isEmpty ? "OMNIHost Server" : effectiveName,
-                path: dir.path, serverType: .omnihost,
-                launchTarget: engine.path, mcVersion: PumpkinEngine.minecraftVersion, javaPath: "", ramMB: UInt32(ramMB)
-            )
-            Attribution.stamp(serverDir: dir, origin: "created")
-            onCreated(record)
-            dismiss()
-        } catch {
-            errorText = error.localizedDescription
-            step = .details
-        }
-    }
-
-    private func create() async {
-        if pickedOmniHost { await createOmniHost(); return }
-        if game != nil { await createGame(); return }
-        if modpackMode { await createFromModpack(); return }
-        guard let versionID, let dir = destinationDir else { return }
-        errorText = nil
-        step = .working
-        progressMessage = "Getting ready…"
-        progressPct = nil
-
-        // Forge/NeoForge send the raw picked id as the loader build;
-        // every other loader has no separate build number.
-        let loaderVersion = (loader == .forge || loader == .neoforge) ? versionID : nil
-        let spec = CreateSpec(
-            loader: loader, mcVersion: Provisioner.deriveMcVersion(loader: loader, versionID: versionID),
-            loaderVersion: loaderVersion,
-            dir: dir, name: effectiveName.isEmpty ? loader.label : effectiveName,
-            ramMB: UInt32(ramMB), javaPath: javaPath
-        )
-        do {
-            let created = try await Provisioner.create(spec) { p in
-                Task { @MainActor in
-                    progressMessage = p.message
-                    progressPct = p.pct
-                }
-            }
-            let record = ServerRecord(
-                name: spec.name, path: dir.path, serverType: created.serverType,
-                launchTarget: created.launchTarget, mcVersion: created.mcVersion,
-                javaPath: created.javaPath, ramMB: UInt32(ramMB)
-            )
-            Provisioner.applyStartingSettings(dir: dir, bedrock: false, port: Provisioner.pickFreePort(taken: takenPorts),
-                                              seed: seed, gamemode: gamemode, difficulty: difficulty,
-                                              motd: motd, maxPlayers: UInt32(maxPlayers))
-            Attribution.stamp(serverDir: dir, origin: "created")
-            onCreated(record)
-            dismiss()
-        } catch {
-            errorText = error.localizedDescription
-        }
+    private var spoken: String {
+        var s = [choice.name, choice.tag, choice.blurb].compactMap { $0 }.joined(separator: ". ")
+        if let cannot { return s + " " + cannot }
+        if let speed = choice.speed { s += " Speed \(speed) of 5. \(choice.plugins ? "Takes" : "No") plugins, \(choice.mods ? "takes" : "no") mods." }
+        return s
     }
 }
 
-/// Full-width OMNIHost card. Same look as the other type cards (app tokens only,
-/// no emoji, no custom colours). Marked "Experimental"; never "Recommended".
-private struct OmniHostHeroCard: View {
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("OMNIHost").font(CPFont.display(15, weight: .semibold)).foregroundStyle(CPColor.ink)
-                    Spacer()
-                    Text("Experimental").font(.system(size: 10, weight: .medium))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(CPColor.surface3, in: Capsule())
-                        .foregroundStyle(CPColor.inkFaint)
-                }
-                Text("A fast native server engine (PumpkinMC) for Java 26.3. No Java install needed.")
-                    .font(.caption).foregroundStyle(CPColor.inkFaint)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                HStack {
-                    Text("Lobbies and creative").font(.system(size: 10)).foregroundStyle(CPColor.inkFaint)
-                    Spacer()
-                    Text("Native").font(.system(size: 10)).foregroundStyle(CPColor.inkFaint)
-                    Text("No Java").font(.system(size: 10)).foregroundStyle(CPColor.inkFaint)
-                    Text("Low RAM").font(.system(size: 10)).foregroundStyle(CPColor.inkFaint)
-                }
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(hovering ? CPColor.surface2 : CPColor.surface)
-        .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous)
-            .strokeBorder(hovering ? CPColor.accent.opacity(0.6) : CPColor.lineSoft, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-        .scaleEffect(hovering ? 1.015 : 1)
-        .animation(.easeOut(duration: 0.15), value: hovering)
-        .onHover { hovering = $0 }
-    }
+private struct CreateFactStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { HStack(spacing: 4) { configuration.icon; configuration.title } }
 }
 
-/// Loader choice as a card: what it is, how fast it runs, and whether it
-/// takes plugins or mods, so nobody has to know the jargon to pick.
-private struct LoaderCard: View {
-    let loader: Loader
-    let blurb: String
-    var recommended = false
-    let action: () -> Void
-    @State private var hovering = false
-
-    private var meta: (speed: Int, plugins: Bool, mods: Bool) {
-        switch loader {
-        case .vanilla: (3, false, false)
-        case .paper: (5, true, false)
-        case .fabric: (4, false, true)
-        case .forge: (3, false, true)
-        case .neoforge: (3, false, true)
-        }
-    }
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(loader.label).font(CPFont.display(15, weight: .semibold)).foregroundStyle(CPColor.ink)
-                    Spacer()
-                    if recommended {
-                        Text("Recommended").font(.system(size: 10, weight: .medium))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(CPColor.accent.opacity(0.18), in: Capsule())
-                            .foregroundStyle(CPColor.accent)
-                    }
-                }
-                Text(blurb).font(.caption).foregroundStyle(CPColor.inkFaint)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                HStack(spacing: 3) {
-                    ForEach(0..<5, id: \.self) { i in
-                        Capsule().fill(i < meta.speed ? CPColor.accent : CPColor.surface3).frame(height: 4)
-                    }
-                }
-                HStack {
-                    Text("Speed").font(.system(size: 10)).foregroundStyle(CPColor.inkFaint)
-                    Spacer()
-                    Label("Plugins", systemImage: meta.plugins ? "checkmark" : "xmark")
-                    Label("Mods", systemImage: meta.mods ? "checkmark" : "xmark")
-                }
-                .font(.system(size: 10)).foregroundStyle(CPColor.inkFaint).labelStyle(.titleAndIcon)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(hovering ? CPColor.surface2 : CPColor.surface)
-        .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous)
-            .strokeBorder(hovering ? CPColor.accent.opacity(0.6) : CPColor.lineSoft, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-        .scaleEffect(hovering ? 1.015 : 1)
-        .animation(.easeOut(duration: 0.15), value: hovering)
-        .onHover { hovering = $0 }
-    }
-}
-
-/// Sixth tile in the type grid: start from a ready-made modpack.
-private struct PackCard: View {
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Modpack", systemImage: "shippingbox").font(CPFont.display(15, weight: .semibold)).foregroundStyle(CPColor.ink)
-                Text("Pick a ready-made pack from Modrinth and we set up the rest.")
-                    .font(.caption).foregroundStyle(CPColor.inkFaint).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text("Browse packs").font(.system(size: 11, weight: .medium)).foregroundStyle(CPColor.accent)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(hovering ? CPColor.surface2 : CPColor.surface)
-        .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous)
-            .strokeBorder(hovering ? CPColor.accent.opacity(0.6) : CPColor.lineSoft, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-        .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-        .scaleEffect(hovering ? 1.015 : 1)
-        .animation(.easeOut(duration: 0.15), value: hovering)
-        .onHover { hovering = $0 }
-    }
-}
-
-/// A non-Minecraft game as a tile in the type grid.
-private struct GameCard: View {
-    let type: ServerType
-    let blurb: String
-    let note: String
-    let disabled: Bool
-    let action: () -> Void
-    @State private var hovering = false
-    @State private var shake: CGFloat = 0
-
-    var body: some View {
-        Button {
-            if disabled { withAnimation(.linear(duration: 0.3)) { shake += 1 } } else { action() }
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(type.label).font(CPFont.display(15, weight: .semibold)).foregroundStyle(CPColor.ink)
-                Text(blurb).font(.caption).foregroundStyle(CPColor.inkFaint).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text(note).font(.system(size: 10)).foregroundStyle(CPColor.inkFaint)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .opacity(disabled ? 0.55 : 1)
-        }
-        .buttonStyle(.plain)
-        .background(hovering && !disabled ? CPColor.surface2 : CPColor.surface)
-        .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous)
-            .strokeBorder(hovering && !disabled ? CPColor.accent.opacity(0.6) : CPColor.lineSoft, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
-        .scaleEffect(hovering && !disabled ? 1.015 : 1)
-        .modifier(ShakeEffect(travel: 6, shakes: shake))
-        .animation(.easeOut(duration: 0.15), value: hovering)
-        .onHover { hovering = $0 }
-        .help(disabled ? "\(type.label)'s server software only exists for Windows and Linux" : "")
-    }
-}
-
-/// A slight left-right shake, driven by an increasing counter (use inside `withAnimation`).
-struct ShakeEffect: GeometryEffect {
-    var travel: CGFloat = 6
-    var shakes: CGFloat
-    var animatableData: CGFloat {
-        get { shakes }
-        set { shakes = newValue }
-    }
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: travel * sin(shakes * .pi * 4), y: 0))
-    }
-}
-
-/// Numbered progress strip across the top of the wizard.
-private struct WizardSteps: View {
-    let current: Int
-    let labels: [String]
+/// just UI's `TabBar` in its "steps" mode: back, a dot for every step, and on.
+struct CreateStepBar: View {
+    let count: Int
+    let at: Int
+    let missing: String?
+    let last: Bool
+    /// Off where Return already means something else, like in a search.
+    var enterGoesOn = true
+    let back: () -> Void
+    let next: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                HStack(spacing: 6) {
-                    ZStack {
-                        Circle().fill(i <= current ? CPColor.accent : CPColor.surface3).frame(width: 20, height: 20)
-                        if i < current {
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(CPColor.onAccent)
-                        } else {
-                            Text("\(i + 1)").font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(i == current ? CPColor.onAccent : CPColor.inkFaint)
-                        }
-                    }
-                    Text(label).font(.system(size: 12, weight: i == current ? .semibold : .regular))
-                        .foregroundStyle(i == current ? CPColor.ink : CPColor.inkFaint)
-                }
-                if i < labels.count - 1 {
-                    Capsule().fill(i < current ? CPColor.accent : CPColor.lineSoft).frame(height: 2)
+            Button(action: back) {
+                Image(icon: "chevron-left").font(.system(size: 18, weight: .medium)).foregroundStyle(CPColor.ink)
+                    .frame(width: 46, height: 44).background(CPColor.surface3, in: CPPill)
+            }
+            .cpTap(hoverScale: 1, radius: 22).iconHelp("Back").disabled(at == 0)
+            Spacer(minLength: 0)
+            Button(action: next) { Text(last ? "Create server" : "Next").frame(minWidth: 104 - 2 * CPButtonSize.md.hPad) }
+                .buttonStyle(CreateNextStyle(primary: last))
+                .disabled(missing != nil)
+                .keyboardShortcut(enterGoesOn ? .defaultAction : nil)
+        }
+        .overlay { dots }       // in the middle of the bar, not of what the two buttons leave free
+        .padding(8).frame(height: 60)
+        .background(CPColor.surface2, in: CPPill)
+        .overlay(CPPill.strokeBorder(CPColor.line, lineWidth: 1))
+        .animation(CPMotion.hover, value: at)
+    }
+
+    private var dots: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 7) {
+                ForEach(0..<count, id: \.self) { i in
+                    Capsule().fill(CPColor.ink).opacity(i == at ? 1 : i < at ? 0.6 : 0.28).frame(width: i == at ? 22 : 7, height: 7)
                 }
             }
+            Text(missing ?? "Step \(at + 1) of \(count)").font(CPFont.text(11, weight: .medium)).foregroundStyle(CPColor.inkDim).lineLimit(1)
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
-        .animation(.easeInOut(duration: 0.25), value: current)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Step \(at + 1) of \(count). \(missing ?? "")")
     }
 }
 
-/// A plain `NSOpenPanel` wrapper — matches the folder-pick pattern
-/// already used for "Add Existing Server", just invoked synchronously
-/// from this wizard's own "Change…" button instead of a `.fileImporter`.
-private enum NSOpenPanelBridge {
-    @MainActor static func folderPicker() -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        return panel.runModal() == .OK ? panel.url : nil
+/// Next is just UI's white button, so crimson stays for the one press that makes something.
+private struct CreateNextStyle: ButtonStyle {
+    let primary: Bool
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, primary: primary) }
+
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+        let primary: Bool
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            configuration.label
+                .font(CPFont.text(15, weight: .semibold)).foregroundStyle(primary ? CPColor.onAccent : CPColor.solid)
+                .padding(.horizontal, 22).frame(height: 44)
+                .background(primary ? (configuration.isPressed ? CPColor.accentPress : hovering ? CPColor.accentHover : CPColor.accent) : CPColor.ink.opacity(hovering ? 0.88 : 1), in: CPPill)
+                .cpFocusRing(CPPill, on: focused)
+                .contentShape(CPPill)
+                .opacity(enabled ? 1 : 0.4)
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .onHover { hovering = $0 && enabled }
+                .animation(CPMotion.hover, value: hovering).animation(CPMotion.press, value: configuration.isPressed)
+        }
+    }
+}
+
+/// The box to accept Minecraft's licence, with the licence one press away. The link is beside the box and not in it, so
+/// opening the licence never ticks it.
+struct EulaRow: View {
+    @Binding var accepted: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Toggle(isOn: $accepted) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(CreateFlow.eula).font(CPFont.text(14, weight: .medium)).foregroundStyle(CPColor.ink)
+                    Text(CreateFlow.eulaHint).font(CPFont.text(12)).foregroundStyle(CPColor.inkDim).fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.cpCheck)
+            Button("Read it", icon: "external-link") { NSWorkspace.shared.open(Eula.url) }.cpButton(size: .sm).help(Eula.url.absoluteString)
+        }
+        .padding(.leading, 16).padding(.trailing, 14).padding(.vertical, 12)
+        .background(CPColor.surface2, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(CPColor.line, lineWidth: 1))
+    }
+}
+
+/// How far something is, 6 high. Without a number a piece of the bar glides from side to side.
+struct CPProgressBar: View {
+    let share: Double?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                CPPill.fill(CPColor.surface4)
+                if let share {
+                    CPPill.fill(CPColor.ink).frame(width: max(6, g.size.width * min(1, max(0, share)))).animation(CPMotion.hover, value: share)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1 / 30)) { t in
+                        let turn = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 2.4
+                        let way = (1 - cos(turn * 2 * .pi)) / 2
+                        CPPill.fill(CPColor.ink).frame(width: g.size.width * (still ? 1 : 0.3))
+                            .offset(x: still ? 0 : g.size.width * 0.7 * way).opacity(still ? 0.3 + 0.5 * way : 1)
+                    }
+                }
+            }
+        }
+        .frame(height: 6)
+        .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(share.map { "\(Int($0 * 100))%" } ?? "Working")
+    }
+}
+
+/// just UI's `Tag`: one word beside a name.
+struct CPTag: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(CPFont.text(11, weight: .semibold)).foregroundStyle(CPColor.inkDim).lineLimit(1).fixedSize()
+            .padding(.horizontal, 7).padding(.vertical, 1)
+            .background(CPColor.surface2, in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(CPColor.line, lineWidth: 1))
+    }
+}
+
+// MARK: - The questions
+
+/// Both questions in one window: a second one opened while the first closes could get lost.
+private struct CreateQuestionView: View {
+    let model: CreateModel
+
+    var body: some View {
+        switch model.question {
+        case .memory(let warnings):
+            CPDialog(icon: "alert", tone: .warn, title: "This Mac might struggle with this server", message: warnings.map(\.message).joined(separator: "\n\n"),
+                     buttons: [.init(title: "Go back") { model.answer(false) }, .init(title: "Create anyway", variant: .primary) { model.answer(true) }], cancel: 0, first: 1).id(1)
+        case .download: DownloadQuestionView(java: CreateFlow.needsJava(model.choice), answer: model.answer).id(2)
+        case nil: EmptyView()
+        }
+    }
+}
+
+struct DownloadQuestionView: View {
+    let java: Bool
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        CPDialog(icon: "download", fromApp: true, title: CreatePermission.title, message: CreatePermission.message(java: java),
+                 buttons: [.init(title: "Don’t allow") { answer(false) }, .init(title: "Allow", variant: .primary) { answer(true) }], cancel: 0, first: 0)
     }
 }

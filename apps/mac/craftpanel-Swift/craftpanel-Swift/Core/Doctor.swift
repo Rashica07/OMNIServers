@@ -4,7 +4,7 @@ import Darwin
 /// A pre-flight health check: Java, disk space, and port availability —
 /// everything that would otherwise surface as a confusing error the
 /// moment someone tries to create or start a server. One button in
-/// OMNIServers Settings, run all checks, tell the admin what's wrong
+/// OMNIServers settings, run all checks, tell the admin what's wrong
 /// *before* it becomes a failure instead of explaining it after.
 ///
 /// Direct port of `doctor.rs`, minus the R2 cloud-sync check — cloud

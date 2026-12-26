@@ -8,6 +8,9 @@ import Charts
 /// Swift Charts instead of a hand-rolled SVG sparkline (`Spark` in the
 /// web source) is the plan's own explicit "native win" call-out for this
 /// exact spot — real accessibility support and animation, far less code.
+/// For pictures only: a test's picture doesn't run `.task`, so it hands the numbers over here.
+enum HealthStripPicture { @MainActor static var sample: PerfSample? }
+
 struct HealthStripView: View {
     let record: ServerRecord
     let pid: Int32?
@@ -21,7 +24,7 @@ struct HealthStripView: View {
     /// dark surface color close to the console well behind it — read as
     /// solid black boxes with no content at all, the exact gap a
     /// side-by-side screenshot comparison against the real app surfaced.
-    @State private var sample = PerfSample()
+    @State private var sample = HealthStripPicture.sample ?? PerfSample()
     @State private var ramHistory: [Double] = []
     @State private var cpuHistory: [Double] = []
     @State private var tpsHistory: [Double] = []
@@ -30,9 +33,9 @@ struct HealthStripView: View {
     var body: some View {
         Group {
             if isRunning {
-                HStack(spacing: 10) {
+                HStack(spacing: 4) {
                     StatCard(
-                        icon: "memorychip", label: "Memory",
+                        icon: "database", label: "Memory",
                         value: sample.ramMB.map { String(format: "%.1f", Double($0) / 1024) } ?? "—",
                         unit: sample.ramMB != nil ? "GB" : nil,
                         history: ramHistory, maxValue: max(1024, ramHistory.max() ?? 0) * 1.15 / 1024,
@@ -44,11 +47,11 @@ struct HealthStripView: View {
                         value: sample.cpuPct.map { String(format: "%.0f", $0) } ?? "—",
                         unit: sample.cpuPct != nil ? "%" : nil,
                         history: cpuHistory, maxValue: max(100, cpuHistory.max() ?? 0),
-                        color: CPColor.info, tone: cpuTone,
+                        color: CPColor.chart, tone: cpuTone,
                         help: "Share of one CPU core. Above 100% just means it's using more than one core — that's normal for a busy server."
                     )
                     StatCard(
-                        icon: "gauge.with.dots.needle.67percent", label: "Tick rate",
+                        icon: "gauge", label: "Tick rate",
                         value: sample.tps.map { String(format: "%.1f", $0) } ?? (sample.source != nil ? "—" : "n/a"),
                         unit: sample.tps.map { _ in sample.mspt.map { "tps · \(String(format: "%.1f", $0))ms" } ?? "tps" },
                         history: tpsHistory, maxValue: 20,
@@ -59,7 +62,7 @@ struct HealthStripView: View {
             }
         }
         .task(id: record.id) {
-            ramHistory = []; cpuHistory = []; tpsHistory = []; sample = PerfSample()
+            ramHistory = []; cpuHistory = []; tpsHistory = []; sample = HealthStripPicture.sample ?? PerfSample()
             guard isRunning else { return }
             await poll()
             while !Task.isCancelled {
@@ -81,6 +84,7 @@ struct HealthStripView: View {
     }
 
     private func poll() async {
+        if HealthStripPicture.sample != nil { return }      // a picture's numbers stay
         let s = await PerfSampler.sample(record: record, pid: pid, isRunning: isRunning)
         sample = s
         if let ram = s.ramMB { push(&ramHistory, Double(ram)) }
@@ -108,35 +112,29 @@ private struct StatCard: View {
     let help: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.caption2)
-                Text(label)
-                    .font(.caption2.weight(.medium))
-            }
-            .foregroundStyle(CPColor.inkFaint)
-
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value)
-                    .font(CPFont.display(17, weight: .semibold))
-                    .foregroundStyle(toneColor)
-                if let unit {
-                    Text(unit)
-                        .font(.caption2)
-                        .foregroundStyle(CPColor.inkFaint)
+        HStack(spacing: 6) {
+            Image(icon: icon).font(.system(size: 14)).foregroundStyle(CPColor.inkFaint)
+            Text(label).font(CPFont.text(11)).foregroundStyle(CPColor.inkFaint).fixedSize()
+            Text(value).font(CPFont.display(14, weight: .semibold)).monospacedDigit().foregroundStyle(toneColor).fixedSize()
+            // the milliseconds give way first; the tooltip has them too
+            if let unit {
+                ViewThatFits(in: .horizontal) {
+                    Text(unit).fixedSize()
+                    Text(unit.components(separatedBy: " · ")[0]).fixedSize()
                 }
+                .font(CPFont.text(11)).foregroundStyle(CPColor.inkFaint)
             }
-
-            sparkline
-                .frame(height: 30)
+            Spacer(minLength: 4)
+            sparkline.frame(minWidth: 0, maxWidth: 64).frame(height: 20).layoutPriority(-1)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CPColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(CPColor.line, lineWidth: 1))
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .frame(maxWidth: .infinity)
+        .background(CPColor.surface2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(CPColor.line, lineWidth: 1))
         .help(help)
+        .accessibilityElement(children: .combine)
     }
 
     private var toneColor: Color {

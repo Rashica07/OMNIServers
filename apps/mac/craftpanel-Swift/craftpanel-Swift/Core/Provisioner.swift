@@ -69,6 +69,9 @@ nonisolated struct ProvisionProgress: Sendable {
     var message: String
     /// 0...100 when known.
     var pct: Int?
+
+    /// "Downloading Minecraft 26.2… 40%"
+    var line: String { if let pct, pct < 100 { "\(message) \(pct)%" } else { message } }
 }
 
 nonisolated struct Created: Sendable {
@@ -155,7 +158,19 @@ nonisolated enum Provisioner {
                 out.append(VersionInfo(id: s, kind: s.contains("-") ? "snapshot" : "release"))
             }
         }
-        return out
+        return newestFirst(out)
+    }
+
+    /// Paper and Forge send their versions as a dictionary, which has no order. Forge can name one build twice, as the
+    /// newest and as the recommended one: then the recommended one counts.
+    static func newestFirst(_ versions: [VersionInfo]) -> [VersionInfo] {
+        var best: [String: VersionInfo] = [:]
+        for v in versions where best[v.id]?.kind != "release" { best[v.id] = v }
+        return best.values.sorted {
+            $0.id.split(separator: "-")[0] == $1.id.split(separator: "-")[0] && ($0.id.contains("-") != $1.id.contains("-"))
+                ? !$0.id.contains("-")                                          // 26.4 before 26.4-rc-2
+                : $0.id.compare($1.id, options: .numeric) == .orderedDescending
+        }
     }
 
     private static func fabricGameVersions() async throws -> [VersionInfo] {
@@ -173,7 +188,7 @@ nonisolated enum Provisioner {
             throw ProvisionError.message("no versions")
         }
         return arr.reversed().map { s in
-            VersionInfo(id: s, kind: s.contains("beta") ? "beta" : "release")
+            VersionInfo(id: s, kind: s.contains("-") ? "beta" : "release")      // "-beta" and "-alpha.3+snapshot-1"
         }
     }
 
@@ -196,7 +211,7 @@ nonisolated enum Provisioner {
             guard let mc, let forge = val as? String else { continue }
             out.append(VersionInfo(id: "\(mc)-\(forge)", kind: isRecommended ? "release" : "beta"))
         }
-        return out
+        return newestFirst(out)
     }
 
     /// Forge "1.20.1-47.2.0" -> "1.20.1" (MC version is the prefix).
@@ -224,7 +239,8 @@ nonisolated enum Provisioner {
 
     // MARK: - Creation
 
-    static func create(_ spec: CreateSpec, progress: @escaping (ProvisionProgress) -> Void) async throws -> Created {
+    static func create(_ spec: CreateSpec, eulaAccepted: Bool, progress: @escaping (ProvisionProgress) -> Void) async throws -> Created {
+        try Eula.check(eulaAccepted)
         let dir = spec.dir
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let entries = try? FileManager.default.contentsOfDirectory(atPath: dir.path), !entries.isEmpty {
@@ -254,9 +270,7 @@ nonisolated enum Provisioner {
             launchTarget = try await runInstaller(spec, dir: dir, java: java, progress: progress)
         }
 
-        progress(ProvisionProgress(stage: "eula", message: "Accepting the Minecraft EULA", pct: nil))
-        try "# Accepted via OMNIServers — https://aka.ms/MinecraftEULA\neula=true\n"
-            .write(to: dir.appending(path: "eula.txt"), atomically: true, encoding: .utf8)
+        try Eula.write(in: dir)
 
         try await firstBoot(spec, dir: dir, java: java, launchTarget: launchTarget, serverType: serverType, progress: progress)
 

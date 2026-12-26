@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lucide "terminal" (ISC, see Resources/Lucide-LICENSE.txt). Made by scripts/gen_icons.swift, don't edit by hand. -->
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="3300" height="2200">
+ <g id="Notes">
+  <rect height="2200" id="artboard" style="fill:white;opacity:1" width="3300" x="0" y="0"/>
+  <text id="template-version" style="stroke:none;fill:black;font-family:sans-serif;font-size:13;text-anchor:end;" transform="matrix(1 0 0 1 3036 1933)">Template v.3.0</text>
+ </g>
+ <g id="Guides">
+  <line id="Baseline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="696" y2="696"/>
+  <line id="Capline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="625.541" y2="625.541"/>
+  <line id="left-margin-Regular-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1406.945" x2="1406.945" y1="600.541" y2="721"/>
+  <line id="right-margin-Regular-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1493.055" x2="1493.055" y1="600.541" y2="721"/>
+  <line id="Baseline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1126" y2="1126"/>
+  <line id="Capline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1055.541" y2="1055.541"/>
+  <line id="left-margin-Regular-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1395.5" x2="1395.5" y1="1030.541" y2="1151"/>
+  <line id="right-margin-Regular-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1504.5" x2="1504.5" y1="1030.541" y2="1151"/>
+  <line id="Baseline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1556" y2="1556"/>
+  <line id="Capline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1485.541" y2="1485.541"/>
+  <line id="left-margin-Regular-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1380.24" x2="1380.24" y1="1460.541" y2="1581"/>
+  <line id="right-margin-Regular-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1519.76" x2="1519.76" y1="1460.541" y2="1581"/>
+ </g>
+ <g id="Symbols">
+  <g id="Regular-S" transform="matrix(1 0 0 1 1406.945 696)">
+   <path d="M75.346 -10.114C75.346 -8.133 73.74 -6.526 71.758 -6.526L43.055 -6.526C41.073 -6.526 39.467 -8.133 39.467 -10.114C39.467 -12.096 41.073 -13.702 43.055 -13.702L71.758 -13.702C73.74 -13.702 75.346 -12.096 75.346 -10.114ZM16.889 -62.882L38.416 -41.354C39.817 -39.953 39.817 -37.682 38.416 -36.28L16.889 -14.753C15.488 -13.352 13.216 -13.352 11.815 -14.753C10.413 -16.154 10.413 -18.426 11.815 -19.827L30.805 -38.817L11.815 -57.808C10.413 -59.209 10.413 -61.481 11.815 -62.882C13.216 -64.283 15.488 -64.283 16.889 -62.882Z"/>
+  </g>
+  <g id="Regular-M" transform="matrix(1 0 0 1 1395.5 1126)">
+   <path d="M95.375 -3.438C95.375 -0.93 93.342 1.104 90.833 1.104L54.5 1.104C51.992 1.104 49.958 -0.93 49.958 -3.438C49.958 -5.946 51.992 -7.979 54.5 -7.979L90.833 -7.979C93.342 -7.979 95.375 -5.946 95.375 -3.438ZM21.378 -70.233L48.628 -42.983C50.402 -41.209 50.402 -38.333 48.628 -36.56L21.378 -9.31C19.604 -7.536 16.729 -7.536 14.955 -9.31C13.182 -11.083 13.182 -13.959 14.955 -15.733L38.994 -39.771L14.955 -63.81C13.182 -65.583 13.182 -68.459 14.955 -70.233C16.729 -72.006 19.604 -72.006 21.378 -70.233Z"/>
+  </g>
+  <g id="Regular-L" transform="matrix(1 0 0 1 1380.24 1556)">
+   <path d="M122.08 5.464C122.08 8.674 119.477 11.277 116.267 11.277L69.76 11.277C66.549 11.277 63.947 8.674 63.947 5.464C63.947 2.253 66.549 -0.35 69.76 -0.35L116.267 -0.35C119.477 -0.35 122.08 2.253 122.08 5.464ZM27.364 -80.033L62.244 -45.153C64.514 -42.883 64.514 -39.202 62.244 -36.932L27.364 -2.052C25.094 0.218 21.413 0.218 19.143 -2.052C16.872 -4.322 16.872 -8.003 19.143 -10.273L49.912 -41.043L19.143 -71.812C16.872 -74.082 16.872 -77.763 19.143 -80.033C21.413 -82.304 25.094 -82.304 27.364 -80.033Z"/>
+  </g>
+ </g>
+</svg>

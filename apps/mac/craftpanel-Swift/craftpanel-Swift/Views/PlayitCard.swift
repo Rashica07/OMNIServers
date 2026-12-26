@@ -8,6 +8,7 @@ struct PlayitCard: View {
     @State private var enabled: Bool
     @State private var signingIn = false
     @State private var signInError: String?
+    @State private var grant: PageGrant?
     private var agent: PlayitAgent { PlayitAgent.shared }
 
     init(server: ServerRecord) {
@@ -21,24 +22,23 @@ struct PlayitCard: View {
     private var needsSignIn: Bool { enabled && (agent.phase == .needsClaim || !PlayitClaim.hasSecret) }
 
     var body: some View {
-        SettingsCard(title: "Playit.gg address", symbol: "network",
+        SettingsCard(title: "Playit.gg address", symbol: "link",
                      description: server.serverType.isBedrock
                         ? "A public address for Bedrock players. Playit runs only while this server runs."
                         : "A public address friends can use from anywhere. Playit runs only while this server runs, then stops.") {
-            Toggle("Use Playit for this server", isOn: Binding(get: { enabled }, set: setEnabled))
-                .toggleStyle(.switch)
+            CPSwitchRow(title: "Use Playit for this server", divider: false, isOn: Binding(get: { enabled }, set: setEnabled))
             if enabled {
                 if needsSignIn {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Link your free Playit account once. Your browser opens, you approve, and you're done.")
-                            .font(.callout).foregroundStyle(CPColor.inkDim)
+                            .font(CPFont.caption()).foregroundStyle(CPColor.inkDim)
                         Button(signingIn ? "Waiting for you in the browser…" : "Sign in to Playit") { Task { await signIn() } }
                             .cpButton(.primary, size: .sm).disabled(signingIn)
                     }
                 } else {
                     HStack(spacing: 8) {
-                        Label(statusText, systemImage: statusSymbol)
-                            .font(.callout).foregroundStyle(statusColor)
+                        Label(statusText, icon: statusSymbol)
+                            .font(CPFont.caption()).foregroundStyle(statusColor)
                         Spacer()
                         if let a = address {
                             Button("Copy address") { Toasts.shared.copy(a, what: "Address", detail: "Paste it to your friends") }
@@ -46,10 +46,12 @@ struct PlayitCard: View {
                         }
                     }
                 }
-                if let e = signInError { Text(e).font(.caption).foregroundStyle(CPColor.bad) }
-                if case .error(let m) = agent.phase { Text(m).font(.caption).foregroundStyle(CPColor.bad) }
+                if let e = signInError { Text(e).font(CPFont.tiny()).foregroundStyle(CPColor.bad) }
+                if case .error(let m) = agent.phase { Text(m).font(CPFont.tiny()).foregroundStyle(CPColor.bad) }
             }
         }
+        .cpGrant($grant)
+        .onAppear { if enabled { PagePermission.shared.allow(question) } }
     }
 
     private var statusText: String {
@@ -57,10 +59,22 @@ struct PlayitCard: View {
         if status == .stopped || status == .crashed { return "Starts with the server" }
         return agent.phase.label
     }
-    private var statusSymbol: String { address != nil ? "checkmark.circle.fill" : "circle.dashed" }
+    private var statusSymbol: String { address != nil ? "check-circle" : "circle-dashed" }
     private var statusColor: Color { address != nil ? CPColor.ok : CPColor.inkFaint }
 
+    private var question: PageAsk { .playit(server: server.name) }
+
     private func setEnabled(_ on: Bool) {
+        guard on else {
+            // It was on, so it had been agreed to.
+            PagePermission.shared.allow(question)
+            apply(false)
+            return
+        }
+        grant = PagePermission.shared.request(question) { apply(true) }
+    }
+
+    private func apply(_ on: Bool) {
         enabled = on
         PlayitSettings.setEnabled(server.id, on)
         // Already running? Join or leave the agent now rather than at the next start.

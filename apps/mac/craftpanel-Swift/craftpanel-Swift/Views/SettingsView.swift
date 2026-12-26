@@ -29,84 +29,77 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                launchCard
-                if OmniHostTransfer.canTransfer(server.serverType) {
-                    SettingsCard(title: "Move to OMNIHost", symbol: "bolt.fill",
-                                 description: "Copy this server's world and settings to a fast native OMNIHost server. This server stays as it is.") {
-                        Button("Move to OMNIHost…") { showTransfer = true }.cpButton(.secondary, size: .sm)
-                    }
-                }
-                if server.serverType.isOmniHost { OmniHostSettingsCard(server: server, isRunning: isRunning) }
-                BrandingCard(server: server)
-                AutomationCard(server: server)
-                if !server.serverType.isBedrock && !server.serverType.isOmniHost {
-                    JvmArgsCard(server: server)
-                    ManagementAPICard(server: server)
-                }
-                PluginConfigSection(server: server)
-                if !server.serverType.isBedrock && !server.serverType.isOmniHost { lowSpecCard }
-                if server.serverType.isOmniHost {
-                    // OMNIHost keeps its settings in pumpkin.toml (card above), not server.properties.
-                    EmptyView()
-                } else if let settings, settings.present {
-                    propertiesCard("Common", symbol: "slider.horizontal.3", fields: settings.common)
-                    propertiesCard("Advanced", symbol: "wrench.and.screwdriver", fields: settings.advanced)
-                    // Expert mode (App Settings → General): every key, raw — Tauri's "raw" view.
-                    if AppDefaults.expertMode { rawPropertiesCard(settings.all) }
-                } else if let settings, !settings.present {
-                    SettingsCard(title: "server.properties", symbol: "doc.badge.exclamationmark") {
-                        Text("No server.properties yet — start the server once to generate it.")
-                            .font(.callout)
-                            .foregroundStyle(CPColor.inkFaint)
-                    }
-                } else {
-                    ProgressView().padding(20).frame(maxWidth: .infinity)
-                }
-
-                onDiskCard
-                removeServerCard
-
-                if let errorText {
-                    Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(CPColor.warn)
-                        .font(.callout)
+        CPPage {
+            launchCard
+            if OmniHostTransfer.canTransfer(server.serverType) {
+                SettingsCard(title: "Move to OMNIHost", symbol: "zap",
+                             description: "Copy this server's world and settings to a fast native OMNIHost server. This server stays as it is.") {
+                    Button("Move to OMNIHost…") { showTransfer = true }.cpButton(.secondary, size: .sm)
                 }
             }
-            .padding(16)
+            if server.serverType.isOmniHost { OmniHostSettingsCard(server: server, isRunning: isRunning) }
+            BrandingCard(server: server)
+            AutomationCard(server: server)
+            if !server.serverType.isBedrock && !server.serverType.isOmniHost {
+                JvmArgsCard(server: server)
+                ManagementAPICard(server: server)
+            }
+            PluginConfigSection(server: server)
+            if !server.serverType.isBedrock && !server.serverType.isOmniHost { lowSpecCard }
+            if server.serverType.isOmniHost {
+                // OMNIHost keeps its settings in pumpkin.toml (card above), not server.properties.
+                EmptyView()
+            } else if let settings, settings.present {
+                propertiesCard("Common", symbol: "sliders", fields: settings.common)
+                propertiesCard("Advanced", symbol: "wrench", fields: settings.advanced)
+                // Expert mode (App Settings → General): every key, raw — Tauri's "raw" view.
+                if AppDefaults.expertMode { rawPropertiesCard(settings.all) }
+            } else if let settings, !settings.present {
+                SettingsCard(title: "server.properties", symbol: "file") {
+                    Text("No server.properties yet — start the server once to generate it.")
+                        .font(CPFont.caption())
+                        .foregroundStyle(CPColor.inkFaint)
+                }
+            } else {
+                ProgressView().padding(20).frame(maxWidth: .infinity)
+            }
+
+            onDiskCard
+            removeServerCard
+
+            if let errorText {
+                Label(errorText, icon: "alert")
+                    .foregroundStyle(CPColor.warn)
+                    .font(CPFont.caption())
+            }
         }
-        .background(CPColor.bg)
         .navigationTitle(server.name)
         .sheet(isPresented: $showTransfer) { TransferToOmniHostSheet(server: server) }
-        .alert("Remove \(server.name)?", isPresented: $showingRemoveConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remove", role: .destructive) { removeServer() }
-        } message: {
-            Text("Takes it out of OMNIServers's list. Your world and files stay exactly where they are on disk.")
-        }
+        .cpConfirm($showingRemoveConfirm, icon: "trash", title: "Remove \(server.name)?",
+                   message: "Takes it out of OMNIServers's list. Your world and files stay exactly where they are on disk.",
+                   verb: "Remove", danger: true) { removeServer() }
         .toolbar {
             ToolbarItem {
                 if savedFlash {
-                    Label("Saved", systemImage: "checkmark.circle.fill")
+                    Label("Saved", icon: "check-circle")
                         .foregroundStyle(CPColor.ok)
-                        .font(.callout)
+                        .font(CPFont.caption())
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !edited.isEmpty {
                 HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(CPColor.warn)
-                    Text("You have unsaved changes").font(.callout).foregroundStyle(CPColor.ink)
+                    Image(icon: "alert").foregroundStyle(CPColor.warn)
+                    Text("You have unsaved changes").font(CPFont.caption()).foregroundStyle(CPColor.ink)
                     Spacer()
-                    Button("Discard") { edited = [:]; Toasts.shared.show("Changes discarded", symbol: "arrow.uturn.backward.circle.fill") }.cpButton(.secondary, size: .sm).disabled(saving)
+                    Button("Discard") { edited = [:]; Toasts.shared.show("Changes discarded", symbol: "undo-2") }.cpButton(.secondary, size: .sm).disabled(saving)
                     Button(saving ? "Saving…" : "Save changes") { Task { await apply() } }
-                        .cpButton(.primary, size: .sm).disabled(saving)
+                        .cpButton(.primary, size: .sm, busy: saving)
                         .keyboardShortcut("s", modifiers: .command)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(CPColor.surface)
+                .background(CPColor.overlay)
                 .overlay(alignment: .top) { Rectangle().fill(CPColor.lineSoft).frame(height: 1) }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -120,15 +113,15 @@ struct SettingsView: View {
     // MARK: - Launch config (OMNIServers's own record, not server.properties)
 
     private var launchCard: some View {
-        SettingsCard(title: "Launch", symbol: "bolt.fill", description: "How OMNIServers starts this server.") {
+        SettingsCard(title: "Launch", symbol: "zap", description: "How OMNIServers starts this server.") {
             LabeledContent("Type", value: server.serverType.label)
             if let v = server.mcVersion {
                 LabeledContent("Minecraft version", value: v)
             }
             LabeledContent("Launch target", value: server.launchTarget)
-                .font(.system(.caption, design: .monospaced))
+                .font(CPFont.mono(11))
             LabeledContent("Path", value: server.path)
-                .font(.system(.caption, design: .monospaced))
+                .font(CPFont.mono(11))
                 .lineLimit(1)
                 .truncationMode(.middle)
 
@@ -138,8 +131,9 @@ struct SettingsView: View {
                         get: { server.javaPath },
                         set: { server.javaPath = $0 }
                     ))
-                    .font(.system(.body, design: .monospaced))
-                    .multilineTextAlignment(.trailing)
+                    .font(CPFont.mono(13))
+                    .controlSize(.small)
+                    .frame(maxWidth: 360)
                     .disabled(isRunning)
                 }
             }
@@ -153,8 +147,8 @@ struct SettingsView: View {
 
             if isRunning {
                 Text("Stop the server to change Java path or memory.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(CPFont.tiny())
+                    .foregroundStyle(CPColor.inkDim)
             }
         }
     }
@@ -164,18 +158,18 @@ struct SettingsView: View {
             : lowSpecMode == "Modded" ? .modded : .vanillaLike
         let system = SystemMemory.current()
         let recommended = RamAdvisor.recommend(kind: kind, players: lowSpecPlayers, safeMaxMB: system.safeMaxMB)
-        return SettingsCard(title: "Low-spec server preset", symbol: "speedometer",
+        return SettingsCard(title: "Low-spec server preset", symbol: "gauge",
                             description: "Lowers the chunk distances that use the most memory and CPU, then sets a sensible memory limit for your Mac. Applied while the server is stopped.") {
-            Picker("Server type", selection: $lowSpecMode) {
-                ForEach(["Small survival server", "Skyblock / mini-game", "Modded"], id: \.self) { Text($0).tag($0) }
+            LabeledContent("Server type") {
+                CPSelect(label: "Server type", selection: $lowSpecMode, options: ["Small survival server", "Skyblock / mini-game", "Modded"], small: true).frame(width: 220)
             }
-            Stepper("About \(lowSpecPlayers) players", value: $lowSpecPlayers, in: 1...50)
+            LabeledContent("Players") { CPStepper(value: $lowSpecPlayers, range: 1...50, label: "Players") }
             LabeledContent("Suggested memory", value: SystemRAM.format(mb: recommended))
             LabeledContent("Mac safe limit", value: SystemRAM.format(mb: system.safeMaxMB))
             Text("Paper or Purpur usually handles a small server on an older Mac better than Vanilla.")
-                .font(.caption).foregroundStyle(CPColor.inkFaint)
+                .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             if let lowSpecStatus {
-                Text(lowSpecStatus).font(.caption).foregroundStyle(CPColor.inkDim).textSelection(.enabled)
+                Text(lowSpecStatus).font(CPFont.tiny()).foregroundStyle(CPColor.inkDim).textSelection(.enabled)
             }
             Button("Apply low-spec settings") { applyLowSpec(memoryMB: recommended) }
                 .cpButton(.secondary, size: .sm).disabled(isRunning)
@@ -209,7 +203,7 @@ struct SettingsView: View {
     }
 
     private func rawPropertiesCard(_ all: [(String, String)]) -> some View {
-        SettingsCard(title: "All properties (raw)", symbol: "curlybraces",
+        SettingsCard(title: "All properties (raw)", symbol: "file",
                      description: "Every key in server.properties. Saved with the same button, line-preserving; online-mode is only changed if you change it here.") {
             ForEach(all, id: \.0) { kv in
                 HStack {
@@ -217,7 +211,7 @@ struct SettingsView: View {
                         .frame(width: 220, alignment: .leading).lineLimit(1).truncationMode(.middle)
                     TextField("", text: Binding(get: { edited[kv.0] ?? kv.1 },
                                                 set: { edited[kv.0] = $0; savedFlash = false }))
-                        .textFieldStyle(.roundedBorder).font(CPFont.mono(11)).disabled(saving)
+                        .controlSize(.small).font(CPFont.mono(12)).disabled(saving)
                 }
             }
         }
@@ -228,23 +222,23 @@ struct SettingsView: View {
     private var onDiskCard: some View {
         SettingsCard(title: "On disk", symbol: "folder") {
             LabeledContent("Folder", value: server.path)
-                .font(.system(.caption, design: .monospaced))
+                .font(CPFont.mono(11))
                 .lineLimit(1).truncationMode(.middle)
             LabeledContent("Launches", value: server.launchTarget)
-                .font(.system(.caption, design: .monospaced))
+                .font(CPFont.mono(11))
         }
     }
 
     private var removeServerCard: some View {
         SettingsCard(title: "Remove this server", symbol: "trash") {
             Text("Takes it out of OMNIServers's list. Your world and files stay exactly where they are on disk.")
-                .font(.caption).foregroundStyle(CPColor.inkFaint)
+                .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             Button("Remove Server", role: .destructive) {
                 showingRemoveConfirm = true
             }
             .disabled(isRunning)
             if isRunning {
-                Text("Stop the server first.").font(.caption2).foregroundStyle(CPColor.warn)
+                Text("Stop the server first.").font(CPFont.tiny()).foregroundStyle(CPColor.warn)
             }
         }
     }
@@ -293,12 +287,12 @@ private struct FieldRow: View {
             control
             if let help = field.help {
                 Text(help)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(CPFont.tiny())
+                    .foregroundStyle(CPColor.inkDim)
             }
             if let note = field.note {
-                Label(note, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                Label(note, icon: "alert")
+                    .font(CPFont.tiny())
                     .foregroundStyle(CPColor.warn)
             }
         }
@@ -309,12 +303,11 @@ private struct FieldRow: View {
     private var control: some View {
         switch field.kind {
         case .bool:
-            LabeledContent(field.label) {
-                CPToggle(isOn: Binding(
-                    get: { current == "true" },
-                    set: { onChange($0 ? "true" : "false") }
-                ), disabled: disabled)
-            }
+            CPSwitchRow(title: field.label, divider: false, isOn: Binding(
+                get: { current == "true" },
+                set: { onChange($0 ? "true" : "false") }
+            ))
+            .disabled(disabled)
 
         case .int:
             LabeledContent(field.label) {
@@ -328,21 +321,21 @@ private struct FieldRow: View {
                     }
                 ))
                 .multilineTextAlignment(.trailing)
+                .controlSize(.small)
                 .frame(width: 100)
-                .font(.system(.body, design: .monospaced))
+                .font(CPFont.mono(13))
                 .disabled(disabled)
             }
 
         case .enumKind:
-            Picker(field.label, selection: Binding(
-                get: { current },
-                set: { onChange($0) }
-            )) {
-                ForEach(field.options, id: \.self) { option in
-                    Text(option).tag(option)
-                }
+            LabeledContent(field.label) {
+                CPSelect(label: field.label, selection: Binding(
+                    get: { current },
+                    set: { onChange($0) }
+                ), options: field.options, small: true)
+                .frame(width: 180)
+                .disabled(disabled)
             }
-            .disabled(disabled)
 
         case .text:
             LabeledContent(field.label) {
@@ -350,7 +343,8 @@ private struct FieldRow: View {
                     get: { current },
                     set: { onChange($0) }
                 ))
-                .multilineTextAlignment(.trailing)
+                .controlSize(.small)
+                .frame(maxWidth: 360)
                 .disabled(disabled)
             }
         }

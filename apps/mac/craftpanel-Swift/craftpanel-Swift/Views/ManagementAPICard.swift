@@ -17,29 +17,30 @@ struct ManagementAPICard: View {
     var body: some View {
         // Hidden entirely below 1.21.9 — same as the web app.
         if let status, status.supported {
-            SettingsCard(title: "Management API", symbol: "bolt",
+            SettingsCard(title: "Management API", symbol: "zap",
                          description: "Minecraft 1.21.9+ can be controlled live, without restarts.") {
                 HStack {
                     Spacer()
                     if status.enabled {
-                        Label(status.reachable ? "Live · \(status.port)" : "On · \(status.port)", systemImage: "circle.fill")
-                            .font(.caption2.weight(.medium))
+                        HStack(spacing: 5) {
+                            StatusMarker(color: status.reachable ? CPColor.ok : CPColor.inkGhost, lit: status.reachable)
+                            Text(status.reachable ? "Live · \(status.port)" : "On · \(status.port)")
+                        }
+                            .font(CPFont.tiny(.medium))
                             .foregroundStyle(status.reachable ? CPColor.okSoft : CPColor.inkFaint)
                     } else {
-                        Text("Off").font(.caption2.weight(.medium)).foregroundStyle(CPColor.inkFaint)
+                        Text("Off").font(CPFont.tiny(.medium)).foregroundStyle(CPColor.inkFaint)
                     }
                 }
                 Text("Minecraft 1.21.9+ ships a management API (JSON-RPC over WebSocket) — changing settings and game rules without a restart, live events, real TPS. OMNIServers can turn it on now (localhost-only, auto-generated secret); full in-app use of it is coming.")
-                    .font(.caption2)
+                    .font(CPFont.tiny())
                     .foregroundStyle(CPColor.inkFaint)
                 if status.enabled {
                     Button("Disable") { Task { await act { try ManagementServer.disable(serverDir: root) } } }
-                        .cpButton(.ghost)
-                        .disabled(busy)
+                        .cpButton(.secondary, busy: busy)
                 } else {
                     Button("Enable") { Task { await act { _ = try ManagementServer.enable(serverDir: root, preferredPort: 25585) } } }
-                        .cpButton(.primary)
-                        .disabled(busy)
+                        .cpButton(.primary, busy: busy)
                 }
                 if let errorText {
                     CPBanner(tone: .bad, message: errorText)

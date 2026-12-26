@@ -17,18 +17,18 @@ struct SecurityCard: View {
                      description: "Anti-cheat advice and suspicious-behaviour flags.") {
             if let advice, advice.supported {
                 if !advice.installed.isEmpty {
-                    Label("Anti-cheat: \(advice.installed.joined(separator: ", "))", systemImage: "checkmark.shield.fill")
-                        .font(.caption)
+                    Label("Anti-cheat: \(advice.installed.joined(separator: ", "))", icon: "shield-check")
+                        .font(CPFont.tiny())
                         .foregroundStyle(CPColor.ok)
                 } else if advice.warn {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("This server is shared publicly and has no anti-cheat. Consider one of:")
-                            .font(.caption)
+                            .font(CPFont.tiny())
                             .foregroundStyle(CPColor.warn)
                         ForEach(advice.recommended) { r in
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(r.name).font(.caption.weight(.medium))
-                                Text(r.blurb).font(.caption2).foregroundStyle(CPColor.inkFaint)
+                                Text(r.name).font(CPFont.tiny(.medium))
+                                Text(r.blurb).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                             }
                         }
                     }
@@ -37,19 +37,19 @@ struct SecurityCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 } else {
                     Text("No anti-cheat installed — fine for a private/friends server.")
-                        .font(.caption2).foregroundStyle(CPColor.inkFaint)
+                        .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 }
             } else if let advice, !advice.supported {
                 Text("Vanilla servers have no anti-cheat option — switch to Paper or Fabric for one.")
-                    .font(.caption2).foregroundStyle(CPColor.inkFaint)
+                    .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             }
 
             Rectangle().fill(CPColor.lineSoft).frame(height: 1)
 
-            Text("SUSPICION SIGNALS (FROM THE LOGS)").font(.caption2).foregroundStyle(CPColor.inkFaint)
+            Text("SUSPICION SIGNALS (FROM THE LOGS)").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             if let suspicions {
                 if suspicions.isEmpty {
-                    Text("Nothing flagged.").font(.caption2).foregroundStyle(CPColor.inkFaint)
+                    Text("Nothing flagged.").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 } else {
                     ForEach(suspicions) { s in
                         VStack(alignment: .leading, spacing: 0) {
@@ -57,17 +57,17 @@ struct SecurityCard: View {
                                 open = (open == s.name) ? nil : s.name
                             } label: {
                                 HStack(spacing: 6) {
-                                    Text(s.name).font(.caption)
+                                    Text(s.name).font(CPFont.tiny())
                                     Spacer()
                                     if s.flags > 0 {
-                                        Text("\(s.flags) flags").font(.caption2)
+                                        Text("\(s.flags) flags").font(CPFont.tiny())
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(CPColor.badSoft.opacity(0.2))
                                             .foregroundStyle(CPColor.bad)
                                             .clipShape(Capsule())
                                     }
                                     if s.rejoins > 0 {
-                                        Text("\(s.rejoins) rapid re-joins").font(.caption2)
+                                        Text("\(s.rejoins) rapid re-joins").font(CPFont.tiny())
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(CPColor.warnSoft.opacity(0.2))
                                             .foregroundStyle(CPColor.warn)
@@ -77,10 +77,10 @@ struct SecurityCard: View {
                                 .padding(6)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .cpPlain()
                             if open == s.name, !s.samples.isEmpty {
                                 Text(s.samples.joined(separator: "\n"))
-                                    .font(.system(size: 9, design: .monospaced))
+                                    .font(CPFont.mono(11))
                                     .foregroundStyle(CPColor.inkFaint)
                                     .padding(6)
                             }
@@ -90,10 +90,10 @@ struct SecurityCard: View {
                     }
                 }
             } else {
-                Text("Reading logs…").font(.caption2).foregroundStyle(CPColor.inkFaint)
+                Text("Reading logs…").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             }
             Text("Heuristic only — movement kicks and re-joins have innocent causes too.")
-                .font(.system(size: 9)).foregroundStyle(CPColor.inkFaint)
+                .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
         }
         .task(id: server.id) { reload() }
     }

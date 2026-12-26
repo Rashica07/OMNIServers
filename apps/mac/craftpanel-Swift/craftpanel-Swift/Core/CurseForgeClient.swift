@@ -154,7 +154,7 @@ nonisolated enum CurseForgeClient {
 
     private static func getJSON<T: Decodable>(_ url: URL, apiKey: String) async throws -> T {
         guard !apiKey.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw RconServiceError.message("Add your CurseForge API key in OMNIServers Settings first.")
+            throw RconServiceError.message("Add your CurseForge API key in OMNIServers settings first.")
         }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")

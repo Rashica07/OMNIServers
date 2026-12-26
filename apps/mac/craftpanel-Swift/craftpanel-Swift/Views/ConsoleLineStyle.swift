@@ -16,13 +16,13 @@ enum ConsoleLineStyle {
 
         var color: Color {
             switch self {
-            case .info: CPColor.inkFaint
-            case .warn: CPColor.warn
-            case .error: CPColor.bad
+            case .info: CPColor.consoleFaint
+            case .warn: CPColor.consoleWarn
+            case .error: CPColor.consoleBad
             // `text-accent-soft` in `ConsoleView.tsx`'s own `LEVEL_TEXT`
             // map, not the stronger base `accent` — that's the
             // fill/button shade, this is the text-on-dark shade.
-            case .system: CPColor.accentSoft
+            case .system: CPColor.consoleAccent
             }
         }
     }
@@ -53,7 +53,7 @@ enum ConsoleLineStyle {
         if line.stream == .system {
             var s = AttributedString(line.text)
             s.foregroundColor = sev.color
-            s.font = .system(.caption, design: .monospaced).italic()
+            s.font = .system(size: 12, design: .monospaced).italic()
             return s
         }
 
@@ -65,18 +65,18 @@ enum ConsoleLineStyle {
 
         if !prefix.isEmpty {
             var p = AttributedString(prefix)
-            p.foregroundColor = sev == .info ? CPColor.inkFaint.opacity(0.6) : sev.color.opacity(0.8)
-            p.font = .system(.caption, design: .monospaced)
+            p.foregroundColor = sev == .info ? CPColor.consoleFaint : sev.color
+            p.font = .system(size: 12, design: .monospaced)
             result.append(p)
         }
 
         var m = AttributedString(message)
-        m.font = .system(.caption, design: .monospaced)
+        m.font = .system(size: 12, design: .monospaced)
         m.foregroundColor = switch sev {
-        case .info: CPColor.ink
-        case .warn: CPColor.warn
-        case .error: CPColor.bad
-        case .system: CPColor.accentSoft // unreachable here (system lines return earlier above), kept in sync anyway
+        case .info: CPColor.consoleInk
+        case .warn: CPColor.consoleWarn
+        case .error: CPColor.consoleBad
+        case .system: CPColor.consoleAccent // unreachable here (system lines return earlier above), kept in sync anyway
         }
         result.append(m)
 

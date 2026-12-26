@@ -7,21 +7,27 @@ import SwiftUI
 /// own `IconButton` component: same generous click area everywhere,
 /// regardless of how small the glyph inside looks.
 struct IconButton: View {
-    let systemName: String
+    let icon: String
     var size: CGFloat = 28
     var tint: Color = CPColor.inkFaint
-    var help: String?
+    /// The tooltip, and what VoiceOver says: the icon alone has no useful name.
+    let help: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
+            Image(icon: icon)
                 .font(.system(size: size * 0.42, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
                 .contentShape(Rectangle())
         }
         .cpTap(hoverScale: 1.12)
-        .help(help ?? "")
+        .iconHelp(help)
     }
+}
+
+extension View {
+    /// For a control that shows only an icon: the tooltip, and the name VoiceOver reads.
+    func iconHelp(_ text: String) -> some View { help(text).accessibilityLabel(text) }
 }

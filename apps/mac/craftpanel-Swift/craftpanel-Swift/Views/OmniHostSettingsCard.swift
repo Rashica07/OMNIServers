@@ -15,42 +15,38 @@ struct OmniHostSettingsCard: View {
     private var dirty: Bool { saved != nil && saved != draft }
 
     var body: some View {
-        SettingsCard(title: "OMNIHost", symbol: "bolt.fill",
+        SettingsCard(title: "OMNIHost", symbol: "zap",
                      description: "Settings for this server. Saved to pumpkin.toml and used the next time it starts.") {
             if saved == nil {
                 Text("No settings file yet. Start the server once to create it.")
-                    .font(.callout).foregroundStyle(CPColor.inkFaint)
+                    .font(CPFont.caption()).foregroundStyle(CPColor.inkFaint)
             } else {
-                Toggle("Online mode (Mojang sign-in)", isOn: $draft.onlineMode).disabled(isRunning)
+                CPSwitchRow(title: "Online mode (Mojang sign-in)", divider: false, isOn: $draft.onlineMode).disabled(isRunning)
                 if !draft.onlineMode {
                     Label("Offline mode: anyone can join with any name, including as an operator's name. Use it only with people you trust.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(CPColor.warn)
+                          icon: "alert")
+                        .font(CPFont.tiny()).foregroundStyle(CPColor.warn)
                 }
                 HStack(spacing: 12) {
                     CPField(label: "Gamemode") {
-                        Picker("", selection: $draft.gamemode) {
-                            ForEach(["survival", "creative", "adventure", "spectator"], id: \.self) { Text($0.capitalized) }
-                        }.labelsHidden().disabled(isRunning)
+                        CPSelect(label: "Gamemode", selection: $draft.gamemode, options: ["survival", "creative", "adventure", "spectator"], capitalized: true).disabled(isRunning)
                     }
                     CPField(label: "Difficulty") {
-                        Picker("", selection: $draft.difficulty) {
-                            ForEach(["peaceful", "easy", "normal", "hard"], id: \.self) { Text($0.capitalized) }
-                        }.labelsHidden().disabled(isRunning)
+                        CPSelect(label: "Difficulty", selection: $draft.difficulty, options: ["peaceful", "easy", "normal", "hard"], capitalized: true).disabled(isRunning)
                     }
                     CPField(label: "Max players") {
-                        Stepper("\(draft.maxPlayers)", value: $draft.maxPlayers, in: 1...1000).disabled(isRunning)
+                        CPStepper(value: $draft.maxPlayers, range: 1...1000, label: "Max players", tall: true).disabled(isRunning)
                     }
                 }
                 CPField(label: "Message of the day", hint: "Shown in your friends' server list") {
-                    TextField("A Minecraft Server", text: $draft.motd).textFieldStyle(.roundedBorder).disabled(isRunning)
+                    TextField(cp: "A Minecraft Server", text: $draft.motd).textFieldStyle(.cp).disabled(isRunning)
                 }
                 HStack {
                     Button("Save") { save() }.cpButton(.primary, size: .sm).disabled(isRunning || !dirty)
-                    if isRunning { Text("Stop the server to change these.").font(.caption).foregroundStyle(CPColor.inkFaint) }
-                    else if let note { Text(note).font(.caption).foregroundStyle(CPColor.ok) }
+                    if isRunning { Text("Stop the server to change these.").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint) }
+                    else if let note { Text(note).font(CPFont.tiny()).foregroundStyle(CPColor.ok) }
                 }
-                if let errorText { Text(errorText).font(.caption).foregroundStyle(CPColor.warn) }
+                if let errorText { Text(errorText).font(CPFont.tiny()).foregroundStyle(CPColor.warn) }
             }
         }
         .task(id: server.id) { load() }

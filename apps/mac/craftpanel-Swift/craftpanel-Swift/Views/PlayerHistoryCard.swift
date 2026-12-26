@@ -13,19 +13,19 @@ struct PlayerHistoryCard: View {
     private var root: URL { URL(fileURLWithPath: server.path) }
 
     var body: some View {
-        SettingsCard(title: "Player history", symbol: "clock.arrow.circlepath",
+        SettingsCard(title: "Player history", symbol: "clock",
                      description: "Everyone who has ever joined, and how long they stayed.") {
             if let stats {
                 if stats.isEmpty {
-                    Text("Nobody's joined yet.").font(.caption2).foregroundStyle(CPColor.inkFaint)
+                    Text("Nobody's joined yet.").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 } else {
                     ForEach(stats.prefix(30)) { stat in
                         HStack {
                             HStack(spacing: 6) {
-                                Text(stat.name).font(.callout)
+                                Text(stat.name).font(CPFont.caption())
                                 if stat.online {
                                     Text("online")
-                                        .font(.caption2.weight(.medium))
+                                        .font(CPFont.tiny(.medium))
                                         .padding(.horizontal, 5).padding(.vertical, 1)
                                         .background(CPColor.ok.opacity(0.15))
                                         .foregroundStyle(CPColor.okSoft)
@@ -34,12 +34,12 @@ struct PlayerHistoryCard: View {
                             }
                             Spacer()
                             Text("\(Self.formatDuration(stat.totalSecs)) played · \(Self.relativeTime(stat.lastSeen))")
-                                .font(.caption2)
+                                .font(CPFont.tiny())
                                 .foregroundStyle(CPColor.inkFaint)
                         }
                     }
                     Text("Built from logs/ — names only (offline-mode safe).")
-                        .font(.caption2).foregroundStyle(CPColor.inkGhost)
+                        .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity)

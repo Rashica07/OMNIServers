@@ -33,7 +33,7 @@ struct AreaHistoryChart: View {
         VStack(alignment: .leading, spacing: 4) {
             if nonNilValues.isEmpty {
                 Text(emptyMessage)
-                    .font(.caption2)
+                    .font(CPFont.tiny())
                     .foregroundStyle(CPColor.inkFaint)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .frame(height: detailed ? 140 : 80)
@@ -52,7 +52,7 @@ struct AreaHistoryChart: View {
             Spacer()
             Text("peak \(formatValue(nonNilValues.max() ?? 0))")
         }
-        .font(.caption2)
+        .font(CPFont.tiny())
         .foregroundStyle(CPColor.inkFaint)
     }
 
@@ -106,7 +106,7 @@ struct AreaHistoryChart: View {
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                         Text(formatValue(v))
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .font(CPFont.mono(11).weight(.medium))
                             .padding(.horizontal, 7).padding(.vertical, 3)
                             .background(CPColor.surface3, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .foregroundStyle(CPColor.ink)
@@ -121,7 +121,7 @@ struct AreaHistoryChart: View {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 4])).foregroundStyle(CPColor.line)
                 AxisValueLabel {
                     if let d = value.as(Double.self) {
-                        Text(formatValue(d)).font(.system(size: 10, design: .monospaced)).foregroundStyle(CPColor.inkFaint)
+                        Text(formatValue(d)).font(CPFont.mono(11)).foregroundStyle(CPColor.inkFaint)
                     }
                 }
             }

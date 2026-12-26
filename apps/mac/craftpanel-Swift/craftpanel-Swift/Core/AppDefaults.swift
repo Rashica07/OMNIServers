@@ -67,12 +67,6 @@ nonisolated enum AppDefaults {
         set { UserDefaults.standard.set(newValue, forKey: "cp.chatName") }
     }
 
-    /// Opens the free tunnel by itself whenever a Java server starts, so friends get an address that works from anywhere. On unless switched off.
-    static var autoTunnel: Bool {
-        get { UserDefaults.standard.object(forKey: "cp.autoTunnel") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "cp.autoTunnel") }
-    }
-
     /// Quit leaves servers running (re-adopted next launch). Tauri: keepServersOnQuit.
     static var keepServersOnQuit: Bool {
         get { UserDefaults.standard.bool(forKey: "cp.keepServersOnQuit") }

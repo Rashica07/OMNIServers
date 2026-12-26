@@ -34,7 +34,9 @@ nonisolated enum QuickServer {
     }
 
     @MainActor
-    static func create(existing: [ServerRecord], baseDir: URL, progress: @escaping (ProvisionProgress) -> Void) async throws -> ServerRecord {
+    static func create(existing: [ServerRecord], baseDir: URL, eulaAccepted: Bool,
+                       progress: @escaping (ProvisionProgress) -> Void) async throws -> ServerRecord {
+        try Eula.check(eulaAccepted)
         progress(ProvisionProgress(stage: "fetch", message: "Finding the latest Minecraft…", pct: nil))
         let versions = try await Provisioner.listVersions(.vanilla)
         guard let p = plan(versions: versions, system: SystemMemory.current(), baseDir: baseDir, usedNames: existing.map(\.name)) else {
@@ -42,7 +44,7 @@ nonisolated enum QuickServer {
         }
         let spec = CreateSpec(loader: .vanilla, mcVersion: p.mcVersion, loaderVersion: nil, dir: p.dir, name: p.name,
                               ramMB: UInt32(p.ramMB), javaPath: AppDefaults.defaultJavaPath)
-        let created = try await Provisioner.create(spec, progress: progress)
+        let created = try await Provisioner.create(spec, eulaAccepted: eulaAccepted, progress: progress)
         let taken = Set(existing.map { NetworkInfo.port(serverDir: URL(fileURLWithPath: $0.path)) })
         Provisioner.applyStartingSettings(dir: p.dir, bedrock: false, port: Provisioner.pickFreePort(taken: taken),
                                           seed: nil, gamemode: nil, difficulty: nil, motd: nil, maxPlayers: nil)

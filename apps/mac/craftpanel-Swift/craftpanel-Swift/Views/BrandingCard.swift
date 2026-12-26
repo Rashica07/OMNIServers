@@ -17,7 +17,9 @@ struct BrandingCard: View {
     @State private var motd: String = ""
     @State private var saved: String = ""
     @State private var hasIcon = false
-    @State private var busy = false
+    private enum Work { case motd, icon, removal }
+    @State private var work: Work?
+    private var busy: Bool { work != nil }
     @State private var errorText: String?
     @State private var note: String?
 
@@ -25,49 +27,42 @@ struct BrandingCard: View {
     private var dirty: Bool { motd != saved }
 
     var body: some View {
-        SettingsCard(title: "How it looks in the server list", symbol: "text.below.photo",
+        SettingsCard(title: "How it looks in the server list", symbol: "image",
                      description: "The description and icon your friends see before they join.") {
             preview
 
-            TextEditor(text: Binding(
+            CPEditor(text: Binding(
                 get: { motd },
                 set: { motd = String($0.split(separator: "\n", omittingEmptySubsequences: false).prefix(2).joined(separator: "\n")) }
-            ))
-            .font(.system(.caption, design: .monospaced))
-            .frame(height: 40)
-            .scrollContentBackground(.hidden)
-            .padding(6)
-            .background(CPColor.surface2)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(CPColor.line))
+            ), minHeight: 56, label: "Message of the day").frame(height: 56)
 
             swatches
 
             HStack(spacing: 8) {
-                Button(busy ? "Saving…" : "Save MOTD") {
+                Button(work == .motd ? "Saving…" : "Save MOTD") {
                     Task { await saveMOTD() }
                 }
-                .cpButton(.primary)
+                .cpButton(.primary, busy: work == .motd)
                 .disabled(busy || !dirty)
 
                 Button(hasIcon ? "Change icon…" : "Set icon…") { pickIcon() }
-                    .disabled(busy)
+                    .cpButton(busy: work == .icon).disabled(busy)
                 if hasIcon {
                     Button("Remove icon") { Task { await removeIcon() } }
-                        .disabled(busy)
+                        .cpButton(busy: work == .removal).disabled(busy)
                 }
                 if let note {
-                    Text(note).font(.caption2).foregroundStyle(CPColor.inkFaint)
+                    Text(note).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 }
             }
 
             Text("Restart the server for MOTD/icon changes to show in the multiplayer list.")
-                .font(.caption2)
+                .font(CPFont.tiny())
                 .foregroundStyle(CPColor.inkFaint)
 
             if let errorText {
-                Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                Label(errorText, icon: "alert")
+                    .font(CPFont.tiny())
                     .foregroundStyle(CPColor.warn)
             }
         }
@@ -82,7 +77,7 @@ struct BrandingCard: View {
                     Image(nsImage: img).resizable().frame(width: 64, height: 64)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 } else {
-                    Text("no icon").font(.system(size: 9)).foregroundStyle(CPColor.inkFaint)
+                    Text("no icon").font(CPFont.tiny()).foregroundStyle(CPColor.consoleFaint)
                 }
             }
             .frame(width: 64, height: 64)
@@ -92,7 +87,7 @@ struct BrandingCard: View {
                     HStack(spacing: 0) {
                         ForEach(Array(spans.enumerated()), id: \.offset) { _, span in
                             Text(span.text.isEmpty ? " " : span.text)
-                                .font(.system(size: 12, weight: span.bold ? .bold : .regular, design: .monospaced))
+                                .font(CPFont.mono().weight(span.bold ? .bold : .regular))
                                 .italic(span.italic)
                                 .underline(span.underline)
                                 .foregroundStyle(span.color)
@@ -103,7 +98,7 @@ struct BrandingCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(8)
-        .background(CPColor.surface2)
+        .background(CPColor.console)
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
@@ -121,13 +116,13 @@ struct BrandingCard: View {
                             .padding(5)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .cpPlain()
                     .help("§\(code)")
                 }
                 ForEach(["l", "o", "n", "r"], id: \.self) { code in
                     Button("§\(code)") { motd += "\u{00A7}\(code)" }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 9, design: .monospaced))
+                        .cpPlain()
+                        .font(CPFont.mono(11))
                         .foregroundStyle(CPColor.inkFaint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 5)
@@ -146,8 +141,8 @@ struct BrandingCard: View {
     }
 
     private func saveMOTD() async {
-        busy = true; errorText = nil; note = nil
-        defer { busy = false }
+        work = .motd; errorText = nil; note = nil
+        defer { work = nil }
         do {
             var props = Properties.load(dir: root)
             props.set("motd", motd)
@@ -166,8 +161,8 @@ struct BrandingCard: View {
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
-            busy = true; errorText = nil; note = nil
-            defer { busy = false }
+            work = .icon; errorText = nil; note = nil
+            defer { work = nil }
             do {
                 try BrandingManager.setIcon(serverDir: root, source: url)
                 hasIcon = true
@@ -179,8 +174,8 @@ struct BrandingCard: View {
     }
 
     private func removeIcon() async {
-        busy = true; errorText = nil; note = nil
-        defer { busy = false }
+        work = .removal; errorText = nil; note = nil
+        defer { work = nil }
         do {
             try BrandingManager.clearIcon(serverDir: root)
             hasIcon = false

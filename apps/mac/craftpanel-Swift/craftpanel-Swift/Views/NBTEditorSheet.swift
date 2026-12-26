@@ -20,14 +20,14 @@ struct NBTEditorSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("NBT editor").font(CPFont.display(16))
+                    Text("NBT editor").font(CPFont.cardTitle(.semibold))
                     Text(title).font(CPFont.mono(11)).foregroundStyle(CPColor.inkFaint)
                 }
                 Spacer()
-                Button("Close") { dismiss() }.cpButton(.ghost, size: .sm)
+                Button("Close") { dismiss() }.cpButton(.secondary, size: .sm)
                 Button(saving ? "Saving…" : "Save") { save() }
-                    .cpButton(.primary, size: .sm)
-                    .disabled(root == nil || root == original || serverRunning || saving)
+                    .cpButton(.primary, size: .sm, busy: saving)
+                    .disabled(root == nil || root == original || serverRunning)
             }
             .padding(16)
             if serverRunning {
@@ -46,7 +46,7 @@ struct NBTEditorSheet: View {
             }
         }
         .frame(width: 640, height: 560)
-        .background(CPColor.surface)
+        .background(CPColor.solid)
         .task { load() }
     }
 
@@ -98,8 +98,8 @@ private struct NBTTreeRow: View {
             .id(et)
         default:
             HStack(spacing: 8) {
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(CPColor.ink)
-                Text(node.typeName).font(.system(size: 10)).foregroundStyle(CPColor.inkGhost)
+                Text(label).font(CPFont.caption(.medium)).foregroundStyle(CPColor.ink)
+                Text(node.typeName).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 Spacer()
                 ScalarField(node: $node)
             }
@@ -109,8 +109,8 @@ private struct NBTTreeRow: View {
 
     private func header(_ detail: String) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(CPColor.ink)
-            Text("\(node.typeName) · \(detail)").font(.system(size: 10)).foregroundStyle(CPColor.inkGhost)
+            Text(label).font(CPFont.caption(.semibold)).foregroundStyle(CPColor.ink)
+            Text("\(node.typeName) · \(detail)").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
         }
     }
 }
@@ -123,7 +123,7 @@ private struct ScalarField: View {
 
     var body: some View {
         TextField("", text: $text)
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(.cp)
             .font(CPFont.mono(11))
             .frame(width: 260)
             .onAppear { text = Self.format(node) }

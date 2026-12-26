@@ -14,7 +14,7 @@ struct ServerMetricsHistoryCard: View {
     @State private var points: [MetricPoint]?
 
     var body: some View {
-        SettingsCard(title: "Server performance", symbol: "gauge.with.dots.needle.67percent",
+        SettingsCard(title: "Server performance", symbol: "gauge",
                      description: "Sampled about once a minute while the server's running — a slow drift in RAM or a TPS dip shows up here even after you've moved on.") {
             CPSegmentedPicker(selection: $range, labels: HistoryRange.allCases.map { ($0, $0.label) })
                 .frame(maxWidth: 220)
@@ -22,10 +22,10 @@ struct ServerMetricsHistoryCard: View {
             if let points {
                 if points.isEmpty {
                     Text("No samples yet — give it a bit while the server's running.")
-                        .font(.caption2).foregroundStyle(CPColor.inkFaint)
+                        .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("MEMORY").font(.caption2.weight(.semibold)).foregroundStyle(CPColor.inkFaint)
+                        Text("MEMORY").font(CPFont.tiny(.semibold)).foregroundStyle(CPColor.inkFaint)
                         AreaHistoryChart(
                             points: points.map { .init(ts: $0.ts, value: $0.ramMB.map(Double.init)) },
                             color: CPColor.accent, yMax: Double(server.ramMB),
@@ -33,15 +33,15 @@ struct ServerMetricsHistoryCard: View {
                         )
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("CPU").font(.caption2.weight(.semibold)).foregroundStyle(CPColor.inkFaint)
+                        Text("CPU").font(CPFont.tiny(.semibold)).foregroundStyle(CPColor.inkFaint)
                         AreaHistoryChart(
                             points: points.map { .init(ts: $0.ts, value: $0.cpuPct) },
-                            color: CPColor.info,
+                            color: CPColor.chart,
                             formatValue: { "\(Int($0))%" }
                         )
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("TPS").font(.caption2.weight(.semibold)).foregroundStyle(CPColor.inkFaint)
+                        Text("TPS").font(CPFont.tiny(.semibold)).foregroundStyle(CPColor.inkFaint)
                         AreaHistoryChart(
                             points: points.map { .init(ts: $0.ts, value: $0.tps) },
                             color: CPColor.ok, yMax: 20,

@@ -83,15 +83,6 @@ nonisolated struct ChatEntry: Identifiable, Equatable, Sendable {
 final class PlayerNotifier {
     static let shared = PlayerNotifier()
 
-    struct Toast: Identifiable, Equatable {
-        let id = UUID()
-        let serverID: UUID
-        let title: String
-        let subtitle: String
-        let symbol: String
-    }
-
-    private(set) var toasts: [Toast] = []
     @ObservationIgnored private var online: [UUID: Int] = [:]
     @ObservationIgnored private var askedPermission = false
 
@@ -109,34 +100,26 @@ final class PlayerNotifier {
         switch event {
         case .join(let p):
             guard AppDefaults.notifyJoins else { return }
-            (title, symbol) = ("\(p) joined", "person.crop.circle.badge.plus")
+            (title, symbol) = ("\(p) joined", "user-plus")
         case .leave(let p):
             guard AppDefaults.notifyJoins else { return }
-            (title, symbol) = ("\(p) left", "person.crop.circle.badge.minus")
+            (title, symbol) = ("\(p) left", "user")
         case .chat(let p, let text):
             guard AppDefaults.notifyChat else { return }
-            (title, symbol) = ("\(p): \(text)", "bubble.left")
+            (title, symbol) = ("\(p): \(text)", "message-circle")
         case .advancement(let p, let t):
             guard AppDefaults.notifyJoins else { return }
-            (title, symbol) = ("\(p) got [\(t)]", "trophy")
+            (title, symbol) = ("\(p) got [\(t)]", "sparkle")
         case .broadcast:
             return
         }
         let subtitle = "\(serverName) · \(onlineCount) online"
         if !isRunningUnitTests, NSApp?.isActive == true {
-            let toast = Toast(serverID: serverID, title: title, subtitle: subtitle, symbol: symbol)
-            toasts.append(toast)
-            if toasts.count > 4 { toasts.removeFirst(toasts.count - 4) }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(4))
-                self.dismiss(toast.id)
-            }
+            Toasts.shared.show(title, detail: subtitle, symbol: symbol, serverID: serverID)
         } else {
             post(title: title, body: subtitle, serverID: serverID)
         }
     }
-
-    func dismiss(_ id: UUID) { toasts.removeAll { $0.id == id } }
 
     private func post(title: String, body: String, serverID: UUID) {
         guard !isRunningUnitTests else { return }

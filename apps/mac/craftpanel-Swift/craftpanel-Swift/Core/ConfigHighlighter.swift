@@ -31,10 +31,10 @@ enum TokenClass {
 
     var color: Color {
         switch self {
-        case .comment: return CPColor.inkGhost
+        case .comment: return CPColor.inkFaint
         case .key: return CPColor.accentSoft
         case .string: return CPColor.ok
-        case .number: return CPColor.info
+        case .number: return CPColor.warnSoft
         case .keyword: return CPColor.warnSoft
         case .section: return CPColor.accentSoft
         }

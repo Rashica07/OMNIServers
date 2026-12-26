@@ -14,12 +14,13 @@ struct BroadcastCard: View {
             switch self { case .screen: "Full screen"; case .chat: "Chat"; case .warn: "Warn one" }
         }
         var symbol: String {
-            switch self { case .screen: "tv"; case .chat: "bubble.left.and.bubble.right"; case .warn: "exclamationmark.triangle" }
+            switch self { case .screen: "monitor"; case .chat: "message-circle"; case .warn: "alert" }
         }
     }
 
     @State private var mode: Mode = .chat
-    @State private var busy = false
+    private enum Message { case screen, chat, warning }
+    @State private var sending: Message?
     @State private var error: String?
     @State private var note: String?
     @State private var players: [String] = []
@@ -36,13 +37,13 @@ struct BroadcastCard: View {
     @State private var warnText = ""
 
     var body: some View {
-        SettingsCard(title: "Message players", symbol: "bubble.left.and.exclamationmark.bubble.right",
+        SettingsCard(title: "Message players", symbol: "message-circle",
                      description: "A full-screen announcement, a chat broadcast, or a private warning to one player — all sent live over RCON.") {
             CPSegmentedPicker(selection: $mode, options: Mode.allCases.map { ($0, $0.label, $0.symbol) })
 
             if !reachable {
-                Label("Start the server and set up RCON above to send messages to players.", systemImage: "info.circle")
-                    .font(.caption).foregroundStyle(CPColor.inkFaint)
+                Label("Start the server and set up RCON above to send messages to players.", icon: "info")
+                    .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             } else {
                 switch mode {
                 case .screen: screenBody
@@ -51,10 +52,10 @@ struct BroadcastCard: View {
                 }
             }
 
-            if let note { Text(note).font(.caption2).foregroundStyle(CPColor.ok) }
+            if let note { Text(note).font(CPFont.tiny()).foregroundStyle(CPColor.ok) }
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(CPColor.warn)
+                Label(error, icon: "alert")
+                    .font(CPFont.tiny()).foregroundStyle(CPColor.warn)
             }
         }
         .task(id: "\(server.id)-\(reachable)") { await loadPlayers() }
@@ -65,16 +66,16 @@ struct BroadcastCard: View {
     private var screenBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             screenPreview
-            TextField("Big message — e.g. Restarting in 5 minutes", text: $bigText)
-                .textFieldStyle(.roundedBorder)
-            TextField("Small message underneath (optional)", text: $smallText)
-                .textFieldStyle(.roundedBorder)
+            TextField(cp: "Big message — e.g. Restarting in 5 minutes", text: $bigText)
+                .textFieldStyle(.cp)
+            TextField(cp: "Small message underneath (optional)", text: $smallText)
+                .textFieldStyle(.cp)
             HStack {
                 colorPicker($screenColor)
                 Spacer()
-                Button(busy ? "Sending…" : "Show on everyone's screen") { Task { await sendScreen() } }
-                    .cpButton(.primary)
-                    .disabled(busy || bigText.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(sending == .screen ? "Sending…" : "Show on everyone's screen") { Task { await sendScreen() } }
+                    .cpButton(.primary, busy: sending == .screen)
+                    .disabled(sending != nil || bigText.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
     }
@@ -84,11 +85,11 @@ struct BroadcastCard: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CPColor.console)
             VStack(spacing: 4) {
                 Text(bigText.isEmpty ? "Big message" : bigText)
-                    .font(CPFont.display(20, weight: .medium))
+                    .font(CPFont.section(.medium))
                     .foregroundStyle(MessageColors.colors[screenColor] ?? .white)
                     .lineLimit(1)
                 if !smallText.isEmpty {
-                    Text(smallText).font(.caption).foregroundStyle(CPColor.inkDim)
+                    Text(smallText).font(CPFont.tiny()).foregroundStyle(CPColor.consoleDim)
                 }
             }
             .padding()
@@ -100,16 +101,16 @@ struct BroadcastCard: View {
 
     private var chatBody: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Message everyone in chat…", text: $chatText)
-                .textFieldStyle(.roundedBorder)
+            TextField(cp: "Message everyone in chat…", text: $chatText)
+                .textFieldStyle(.cp)
                 .onSubmit { Task { await sendChat() } }
             HStack {
                 colorPicker($chatColor)
-                Toggle("\"[Server]\" tag", isOn: $tagged).toggleStyle(.checkbox).font(.caption2)
+                Toggle("\"[Server]\" tag", isOn: $tagged).toggleStyle(.cpCheck).font(CPFont.caption())
                 Spacer()
-                Button(busy ? "Sending…" : "Send to everyone") { Task { await sendChat() } }
-                    .cpButton(.primary)
-                    .disabled(busy || chatText.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(sending == .chat ? "Sending…" : "Send to everyone") { Task { await sendChat() } }
+                    .cpButton(.primary, busy: sending == .chat)
+                    .disabled(sending != nil || chatText.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
     }
@@ -119,23 +120,20 @@ struct BroadcastCard: View {
     private var warnBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             if players.isEmpty {
-                Label("Nobody's online right now.", systemImage: "person.2")
-                    .font(.caption).foregroundStyle(CPColor.inkFaint)
+                Label("Nobody's online right now.", icon: "users")
+                    .font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             } else {
-                Picker("Player", selection: $warnTarget) {
-                    Text("Choose a player…").tag("")
-                    ForEach(players, id: \.self) { Text($0).tag($0) }
-                }
-                TextField("Only this player will see it…", text: $warnText)
-                    .textFieldStyle(.roundedBorder)
+                CPSelect(label: "Player", selection: $warnTarget, options: players.map { ($0, $0) }, placeholder: "Choose a player…")
+                TextField(cp: "Only this player will see it…", text: $warnText)
+                    .textFieldStyle(.cp)
                     .onSubmit { Task { await sendWarn() } }
                 HStack {
-                    Label("Private — only \(warnTarget.isEmpty ? "the chosen player" : warnTarget) sees this", systemImage: "exclamationmark.triangle")
-                        .font(.caption2).foregroundStyle(CPColor.warn)
+                    Label("Private — only \(warnTarget.isEmpty ? "the chosen player" : warnTarget) sees this", icon: "alert")
+                        .font(CPFont.tiny()).foregroundStyle(CPColor.warn)
                     Spacer()
-                    Button(busy ? "Sending…" : "Send private warning") { Task { await sendWarn() } }
-                        .cpButton(.primary)
-                        .disabled(busy || warnTarget.isEmpty || warnText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(sending == .warning ? "Sending…" : "Send private warning") { Task { await sendWarn() } }
+                        .cpButton(.primary, busy: sending == .warning)
+                        .disabled(sending != nil || warnTarget.isEmpty || warnText.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
@@ -154,7 +152,7 @@ struct BroadcastCard: View {
                         .padding(5)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .cpPlain()
                 .help(name.replacingOccurrences(of: "_", with: " "))
             }
         }
@@ -181,9 +179,9 @@ struct BroadcastCard: View {
         return "title \(target) \(kind) \(json)"
     }
 
-    private func send(_ commands: [String], ok: String) async {
-        busy = true; error = nil; note = nil
-        defer { busy = false }
+    private func send(_ kind: Message, _ commands: [String], ok: String) async {
+        sending = kind; error = nil; note = nil
+        defer { sending = nil }
         do {
             for cmd in commands {
                 _ = try await RconService.shared.run(record: server, command: cmd)
@@ -199,7 +197,7 @@ struct BroadcastCard: View {
         if !smallText.trimmingCharacters(in: .whitespaces).isEmpty {
             cmds.append(title("@a", "subtitle", ["text": smallText, "color": "gray"]))
         }
-        await send(cmds, ok: "Sent to every screen.")
+        await send(.screen, cmds, ok: "Sent to every screen.")
         bigText = ""; smallText = ""
     }
 
@@ -207,7 +205,7 @@ struct BroadcastCard: View {
         let parts: [[String: Any]] = tagged
             ? [["text": "[Server] ", "color": "gold", "bold": true], ["text": chatText, "color": chatColor]]
             : [["text": chatText, "color": chatColor]]
-        await send([tellraw("@a", parts)], ok: "Sent to everyone.")
+        await send(.chat, [tellraw("@a", parts)], ok: "Sent to everyone.")
         chatText = ""
     }
 
@@ -216,7 +214,7 @@ struct BroadcastCard: View {
             ["text": "⚠ Warning — ", "color": "red", "bold": true],
             ["text": warnText, "color": "yellow"],
         ]
-        await send([tellraw(warnTarget, parts)], ok: "Sent privately to \(warnTarget).")
+        await send(.warning, [tellraw(warnTarget, parts)], ok: "Sent privately to \(warnTarget).")
         warnText = ""
     }
 }

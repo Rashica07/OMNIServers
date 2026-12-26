@@ -43,6 +43,9 @@ struct BackupsView: View {
 
 // MARK: - Zip Backups
 
+/// Which button of the page is at work. Only that one shows the ring; the others wait.
+private enum BackupWork: Equatable { case make, bringIn, restore(String) }
+
 private struct ZipBackupsTab: View {
     @Environment(ProcessManager.self) private var processes
     let server: ServerRecord
@@ -50,7 +53,9 @@ private struct ZipBackupsTab: View {
 
     @State private var backups: [Backup] = []
     @State private var newLabel = ""
-    @State private var busy = false
+    @State private var work: BackupWork?
+    @State private var ask: CPAsk?
+    private var busy: Bool { work != nil }
     @State private var errorText: String?
     @State private var noticeText: String?
     @State private var pendingImport: PendingImport?
@@ -64,58 +69,53 @@ private struct ZipBackupsTab: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if isRunning {
-                    CPBanner(tone: .info, message: "Restoring requires the server to be stopped first.")
-                }
-                if let errorText {
-                    CPBanner(tone: .bad, message: errorText)
-                }
-                if let noticeText {
-                    CPBanner(tone: .info, message: noticeText)
-                }
-                SettingsCard(title: "Back up now", symbol: "archivebox") {
-                    HStack {
-                        TextField("Label (optional)", text: $newLabel)
-                            .textFieldStyle(.roundedBorder)
-                        Button(busy ? "Backing up…" : "Back Up Now") {
-                            Task { await backupNow() }
-                        }
-                        .cpButton(.primary)
-                        .disabled(busy)
+        CPPage {
+            if isRunning {
+                CPBanner(tone: .info, message: "Restoring requires the server to be stopped first.")
+            }
+            if let errorText {
+                CPBanner(tone: .bad, message: errorText)
+            }
+            if let noticeText {
+                CPBanner(tone: .info, message: noticeText)
+            }
+            SettingsCard(title: "Back up now", symbol: "archive") {
+                HStack {
+                    TextField(cp: "Label (optional)", text: $newLabel)
+                        .textFieldStyle(.cp)
+                    Button(work == .make ? "Backing up…" : "Back up now") {
+                        Task { await backupNow() }
                     }
-                }
-                SmartRetentionCard()
-                SettingsCard(title: "Backup from a friend?", symbol: "square.and.arrow.down",
-                             description: "Add a backup someone else made — their .zip and .json — to this server's list, then restore it. Nothing changes on this server until you press Restore.") {
-                    Button("Import Backup…") { chooseImport() }
-                        .cpButton(.secondary)
-                        .disabled(busy)
-                }
-                if backups.isEmpty {
-                    CPStateBlock(state: .empty, title: "No backups yet.", compact: true)
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(backups) { b in
-                            BackupRow(backup: b, disabled: busy || isRunning, onRestore: {
-                                Task { await restore(b.id) }
-                            }, onDelete: {
-                                Task { await delete(b.id) }
-                            })
-                        }
-                    }
+                    .cpButton(.primary, busy: work == .make).disabled(busy)
                 }
             }
-            .padding(14)
+            SmartRetentionCard()
+            SettingsCard(title: "Backup from a friend?", symbol: "download",
+                         description: "Add a backup someone else made — their .zip and .json — to this server's list, then restore it. Nothing changes on this server until you press Restore.") {
+                Button(work == .bringIn ? "Importing…" : "Import Backup…") { chooseImport() }
+                    .cpButton(.secondary, busy: work == .bringIn)
+                    .disabled(busy)
+            }
+            if backups.isEmpty {
+                CPStateBlock(state: .empty, title: "No backups yet.", compact: true)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(backups) { b in
+                        BackupRow(backup: b, disabled: busy || isRunning, restoring: work == .restore(b.id), onRestore: {
+                            ask = CPAsk(question: .restoreBackup) { Task { await restore(b.id) } }
+                        }, onDelete: {
+                            ask = CPAsk(question: .deleteBackup) { Task { await delete(b.id) } }
+                        })
+                        .transition(.opacity)
+                    }
+                }
+                .cpListMotion(backups.map(\.id))
+            }
         }
-        .background(CPColor.bg)
         .task(id: server.id) { reload() }
-        .alert("Import this backup?", isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }), presenting: pendingImport) { p in
-            Button("Import") { Task { await runImport(p) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { p in
-            Text(p.summary)
+        .cpAsk($ask)
+        .cpConfirm($pendingImport, icon: "archive", title: { _ in "Import this backup?" }, message: { $0.summary }, verb: "Import") { p in
+            Task { await runImport(p) }
         }
     }
 
@@ -149,15 +149,15 @@ private struct ZipBackupsTab: View {
                 .compactMap { $0 }.joined(separator: ", ")
             let size = ByteCountFormatter.string(fromByteCount: Int64(info.uncompressedBytes), countStyle: .file)
             pendingImport = PendingImport(zip: zip, json: json, summary:
-                "\(zip.lastPathComponent): \(info.entries) files, \(size) unpacked, with \(what). It's added to your list; nothing changes on this server until you press Restore." + (json == nil ? " There's no .json with it, so it will be dated by the file." : ""))
+                "\(zip.lastPathComponent): \(info.entries) files, \(size) unpacked, with \(what). It's added to your list below; nothing changes on this server until you press Restore." + (json == nil ? " There's no .json with it, so it will be dated by the file." : ""))
         } catch {
             errorText = error.localizedDescription
         }
     }
 
     private func runImport(_ p: PendingImport) async {
-        busy = true; errorText = nil; noticeText = nil
-        defer { busy = false }
+        work = .bringIn; errorText = nil; noticeText = nil
+        defer { work = nil }
         let dirPath = server.path
         do {
             let meta = try await Task.detached(priority: .userInitiated) {
@@ -173,8 +173,8 @@ private struct ZipBackupsTab: View {
     }
 
     private func backupNow() async {
-        busy = true; errorText = nil
-        defer { busy = false }
+        work = .make; errorText = nil
+        defer { work = nil }
         let dirPath = server.path
         let label = newLabel
         do {
@@ -188,7 +188,7 @@ private struct ZipBackupsTab: View {
             }
             newLabel = ""
             reload()
-            Toasts.shared.show("Backup saved", symbol: "externaldrive.fill.badge.checkmark")
+            Toasts.shared.show("Backup saved", symbol: "check-circle")
         } catch {
             errorText = error.localizedDescription
             Toasts.shared.error("Backup failed", detail: error.localizedDescription)
@@ -196,15 +196,15 @@ private struct ZipBackupsTab: View {
     }
 
     private func restore(_ id: String) async {
-        busy = true; errorText = nil
-        defer { busy = false }
+        work = .restore(id); errorText = nil
+        defer { work = nil }
         let dirPath = server.path
         do {
             try await Task.detached(priority: .userInitiated) {
                 try BackupManager.restore(dir: URL(fileURLWithPath: dirPath), id: id, progress: { _ in })
             }.value
             reload()
-            Toasts.shared.show("Backup restored", symbol: "arrow.counterclockwise.circle.fill")
+            Toasts.shared.show("Backup restored", symbol: "check-circle")
         } catch {
             errorText = error.localizedDescription
         }
@@ -223,6 +223,7 @@ private struct ZipBackupsTab: View {
 private struct BackupRow: View {
     let backup: Backup
     let disabled: Bool
+    let restoring: Bool
     let onRestore: () -> Void
     let onDelete: () -> Void
 
@@ -231,23 +232,23 @@ private struct BackupRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(Date(timeIntervalSince1970: TimeInterval(backup.createdAt)).formatted(date: .abbreviated, time: .shortened))
-                        .font(.callout.weight(.medium))
+                        .font(CPFont.caption(.medium))
                     TriggerBadge(trigger: backup.trigger)
                 }
                 HStack(spacing: 6) {
                     if let label = backup.label { Text(label) }
                     Text(ByteCountFormatter.string(fromByteCount: Int64(backup.sizeBytes), countStyle: .file))
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(CPFont.tiny())
+                .foregroundStyle(CPColor.inkDim)
             }
             Spacer()
-            Button("Restore", action: onRestore).cpButton(.secondary, size: .sm).disabled(disabled)
+            Button(restoring ? "Restoring…" : "Restore", action: onRestore).cpButton(.secondary, size: .sm, busy: restoring).disabled(disabled)
             Button("Delete", action: onDelete).cpButton(.danger, size: .sm).disabled(disabled)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(CPColor.surface)
+        .background(CPColor.surface2)
         .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.lineSoft, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
     }
@@ -257,7 +258,7 @@ private struct TriggerBadge: View {
     let trigger: String
     var body: some View {
         Text(trigger.replacingOccurrences(of: "-", with: " ").capitalized)
-            .font(.caption2.weight(.medium))
+            .font(CPFont.tiny(.medium))
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(.secondary.opacity(0.15), in: Capsule())
     }
@@ -271,46 +272,46 @@ private struct TimeMachineTab: View {
     let isRunning: Bool
 
     @State private var snapshots: [Snapshot] = []
-    @State private var busy = false
+    @State private var work: BackupWork?
+    @State private var ask: CPAsk?
+    private var busy: Bool { work != nil }
     @State private var errorText: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if isRunning {
-                    CPBanner(tone: .info, message: "Restoring requires the server to be stopped first.")
-                }
-                if let errorText {
-                    CPBanner(tone: .bad, message: errorText)
-                }
-                SettingsCard(title: "Time Machine", symbol: "clock.arrow.circlepath",
-                             description: "Snapshots of the world as it is right now. Unchanged files cost nothing, so this can run often — and a restore swaps only the world; your mods and settings stay.") {
-                    HStack {
-                        Button(busy ? "Snapshotting…" : "Snapshot Now") {
-                            Task { await snapshotNow() }
-                        }
-                        .cpButton(.primary)
-                        .disabled(busy)
+        CPPage {
+            if isRunning {
+                CPBanner(tone: .info, message: "Restoring requires the server to be stopped first.")
+            }
+            if let errorText {
+                CPBanner(tone: .bad, message: errorText)
+            }
+            SettingsCard(title: "Time Machine", symbol: "history",
+                         description: "Snapshots of the world as it is right now. Unchanged files cost nothing, so this can run often — and a restore swaps only the world; your mods and settings stay.") {
+                HStack {
+                    Button(work == .make ? "Snapshotting…" : "Snapshot now") {
+                        Task { await snapshotNow() }
                     }
-                }
-                if snapshots.isEmpty {
-                    CPStateBlock(state: .empty, title: "No snapshots yet.", compact: true)
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(snapshots) { s in
-                            SnapshotRow(snapshot: s, disabled: busy || isRunning, onRestore: {
-                                Task { await restore(s.id) }
-                            }, onDelete: {
-                                Task { await delete(s.id) }
-                            })
-                        }
-                    }
+                    .cpButton(.primary, busy: work == .make).disabled(busy)
                 }
             }
-            .padding(14)
+            if snapshots.isEmpty {
+                CPStateBlock(state: .empty, title: "No snapshots yet.", compact: true)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(snapshots) { s in
+                        SnapshotRow(snapshot: s, disabled: busy || isRunning, restoring: work == .restore(s.id), onRestore: {
+                            ask = CPAsk(question: .restoreSnapshot(wholeServer: !s.isWorld)) { Task { await restore(s.id) } }
+                        }, onDelete: {
+                            ask = CPAsk(question: .deleteSnapshot) { Task { await delete(s.id) } }
+                        })
+                        .transition(.opacity)
+                    }
+                }
+                .cpListMotion(snapshots.map(\.id))
+            }
         }
-        .background(CPColor.bg)
         .task(id: server.id) { reload() }
+        .cpAsk($ask)
     }
 
     private func reload() {
@@ -318,8 +319,8 @@ private struct TimeMachineTab: View {
     }
 
     private func snapshotNow() async {
-        busy = true; errorText = nil
-        defer { busy = false }
+        work = .make; errorText = nil
+        defer { work = nil }
         let dirPath = server.path
         do {
             _ = try await processes.withSavesPaused(server.id) {
@@ -334,8 +335,8 @@ private struct TimeMachineTab: View {
     }
 
     private func restore(_ id: String) async {
-        busy = true; errorText = nil
-        defer { busy = false }
+        work = .restore(id); errorText = nil
+        defer { work = nil }
         let dirPath = server.path
         do {
             try await Task.detached(priority: .userInitiated) {
@@ -360,6 +361,7 @@ private struct TimeMachineTab: View {
 private struct SnapshotRow: View {
     let snapshot: Snapshot
     let disabled: Bool
+    let restoring: Bool
     let onRestore: () -> Void
     let onDelete: () -> Void
 
@@ -368,7 +370,7 @@ private struct SnapshotRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(Date(timeIntervalSince1970: TimeInterval(snapshot.createdAt)).formatted(date: .abbreviated, time: .shortened))
-                        .font(.callout.weight(.medium))
+                        .font(CPFont.caption(.medium))
                     TriggerBadge(trigger: snapshot.trigger)
                     if !snapshot.isWorld {
                         Badge(text: "whole server", tone: .warn, symbol: nil)
@@ -376,16 +378,16 @@ private struct SnapshotRow: View {
                     }
                 }
                 Text("\(snapshot.fileCount) files · \(snapshot.newBytes == 0 ? "0 KB (linked)" : ByteCountFormatter.string(fromByteCount: Int64(snapshot.newBytes), countStyle: .file) + " new")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(CPFont.tiny())
+                    .foregroundStyle(CPColor.inkDim)
             }
             Spacer()
-            Button("Restore", action: onRestore).cpButton(.secondary, size: .sm).disabled(disabled)
+            Button(restoring ? "Restoring…" : "Restore", action: onRestore).cpButton(.secondary, size: .sm, busy: restoring).disabled(disabled)
             Button("Delete", action: onDelete).cpButton(.danger, size: .sm).disabled(disabled)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(CPColor.surface)
+        .background(CPColor.surface2)
         .overlay(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous).strokeBorder(CPColor.lineSoft, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: CPRadius.md, style: .continuous))
     }
@@ -399,21 +401,23 @@ private struct SmartRetentionCard: View {
     @State private var tiered = AppDefaults.backupTiered
 
     var body: some View {
-        SettingsCard(title: "Smart retention", symbol: "calendar.badge.clock",
+        SettingsCard(title: "Smart retention", symbol: "archive",
                      description: "Keep everything recent, then thin older backups to one per day. Replaces the plain keep-newest limit while on.") {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Spacer()
-                    CPToggle(isOn: Binding(get: { tiered != nil }, set: { tiered = $0 ? .init(recentHours: 24, dailyDays: 30) : nil }))
-                }
+                CPSwitchRow(title: "Thin out older backups", divider: false,
+                            isOn: Binding(get: { tiered != nil }, set: { tiered = $0 ? .init(recentHours: 24, dailyDays: 30) : nil }))
                 if let t = tiered {
-                    Stepper("Keep everything from the last \(t.recentHours) hours", value: Binding(
-                        get: { t.recentHours }, set: { tiered?.recentHours = max(1, min(720, $0)) }), in: 1...720)
-                    Stepper("then one per day for \(t.dailyDays) days", value: Binding(
-                        get: { t.dailyDays }, set: { tiered?.dailyDays = max(1, min(365, $0)) }), in: 1...365)
+                    LabeledContent("Keep everything from the last") {
+                        CPStepper(value: Binding(get: { t.recentHours }, set: { tiered?.recentHours = max(1, min(720, $0)) }),
+                                  range: 1...720, label: "Hours to keep every backup", unit: "hours")
+                    }
+                    LabeledContent("Then one per day for") {
+                        CPStepper(value: Binding(get: { t.dailyDays }, set: { tiered?.dailyDays = max(1, min(365, $0)) }),
+                                  range: 1...365, label: "Days to keep one backup a day", unit: "days")
+                    }
                 }
             }
-            .font(.system(size: 12))
+            .font(CPFont.caption())
             .onChange(of: tiered) { _, v in AppDefaults.backupTiered = v }
         }
     }

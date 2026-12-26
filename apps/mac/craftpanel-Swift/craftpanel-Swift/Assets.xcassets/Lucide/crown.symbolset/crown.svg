@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lucide "crown" (ISC, see Resources/Lucide-LICENSE.txt). Made by scripts/gen_icons.swift, don't edit by hand. -->
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="3300" height="2200">
+ <g id="Notes">
+  <rect height="2200" id="artboard" style="fill:white;opacity:1" width="3300" x="0" y="0"/>
+  <text id="template-version" style="stroke:none;fill:black;font-family:sans-serif;font-size:13;text-anchor:end;" transform="matrix(1 0 0 1 3036 1933)">Template v.3.0</text>
+ </g>
+ <g id="Guides">
+  <line id="Baseline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="696" y2="696"/>
+  <line id="Capline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="625.541" y2="625.541"/>
+  <line id="left-margin-Regular-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1406.945" x2="1406.945" y1="600.541" y2="721"/>
+  <line id="right-margin-Regular-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1493.055" x2="1493.055" y1="600.541" y2="721"/>
+  <line id="Baseline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1126" y2="1126"/>
+  <line id="Capline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1055.541" y2="1055.541"/>
+  <line id="left-margin-Regular-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1395.5" x2="1395.5" y1="1030.541" y2="1151"/>
+  <line id="right-margin-Regular-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1504.5" x2="1504.5" y1="1030.541" y2="1151"/>
+  <line id="Baseline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1556" y2="1556"/>
+  <line id="Capline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1485.541" y2="1485.541"/>
+  <line id="left-margin-Regular-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1380.24" x2="1380.24" y1="1460.541" y2="1581"/>
+  <line id="right-margin-Regular-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="1519.76" x2="1519.76" y1="1460.541" y2="1581"/>
+ </g>
+ <g id="Symbols">
+  <g id="Regular-S" transform="matrix(1 0 0 1 1406.945 696)">
+   <path d="M46.264 -61.949L55.043 -44.392L69.517 -55.971C71.638 -57.668 74.802 -56.483 75.288 -53.811L82.464 -14.344C82.865 -12.141 81.173 -10.114 78.934 -10.114L7.176 -10.114C4.937 -10.114 3.245 -12.141 3.646 -14.344L10.822 -53.811C11.308 -56.483 14.472 -57.668 16.593 -55.971L31.067 -44.392L39.846 -61.949C41.168 -64.594 44.942 -64.594 46.264 -61.949ZM35.5 -37.213C34.479 -35.17 31.834 -34.589 30.05 -36.016L16.806 -46.611L11.475 -17.29L74.635 -17.29L69.304 -46.611L56.06 -36.016C54.276 -34.589 51.631 -35.17 50.61 -37.213L43.055 -52.322Z"/>
+  </g>
+  <g id="Regular-M" transform="matrix(1 0 0 1 1395.5 1126)">
+   <path d="M58.562 -69.052L69.675 -46.827L87.996 -61.484C90.681 -63.632 94.687 -62.133 95.302 -58.75L104.385 -8.792C104.892 -6.004 102.75 -3.438 99.917 -3.438L9.083 -3.438C6.25 -3.438 4.108 -6.004 4.615 -8.792L13.698 -58.75C14.313 -62.133 18.319 -63.632 21.004 -61.484L39.325 -46.827L50.438 -69.052C52.112 -72.4 56.888 -72.4 58.562 -69.052ZM44.937 -37.74C43.644 -35.154 40.296 -34.418 38.038 -36.225L21.273 -49.636L14.525 -12.521L94.475 -12.521L87.727 -49.636L70.962 -36.225C68.704 -34.418 65.356 -35.154 64.063 -37.74L54.5 -56.866Z"/>
+  </g>
+  <g id="Regular-L" transform="matrix(1 0 0 1 1380.24 1556)">
+   <path d="M74.96 -78.523L89.184 -50.074L112.635 -68.836C116.072 -71.585 121.199 -69.666 121.986 -65.336L133.613 -1.389C134.262 2.179 131.52 5.464 127.893 5.464L11.627 5.464C8 5.464 5.258 2.179 5.907 -1.389L17.534 -65.336C18.321 -69.666 23.448 -71.585 26.885 -68.836L50.336 -50.074L64.56 -78.523C66.703 -82.807 72.817 -82.807 74.96 -78.523ZM57.52 -38.443C55.864 -35.133 51.578 -34.191 48.688 -36.503L27.23 -53.67L18.592 -6.163L120.928 -6.163L112.29 -53.67L90.832 -36.503C87.942 -34.191 83.656 -35.133 82 -38.443L69.76 -62.924Z"/>
+  </g>
+ </g>
+</svg>

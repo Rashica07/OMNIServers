@@ -35,24 +35,24 @@ struct CommandPalette: View {
 
     private var allCommands: [Command] {
         var out: [Command] = []
-        out.append(Command(id: "add", label: "Add an existing folder", symbol: "folder.badge.plus", section: "Create", run: onAddFolder))
+        out.append(Command(id: "add", label: "Add an existing folder", symbol: "folder-open", section: "Create", run: onAddFolder))
 
         if servers.count > 1 {
-            out.append(Command(id: "overview", label: "Open Overview", symbol: "square.grid.2x2", section: "Go to", run: onOpenOverview))
+            out.append(Command(id: "overview", label: "Open Overview", symbol: "gauge", section: "Go to", run: onOpenOverview))
         }
-        out.append(Command(id: "settings", label: "Open OMNIServers Settings", symbol: "gearshape", section: "Go to", run: onOpenSettings))
+        out.append(Command(id: "settings", label: "Open OMNIServers settings", symbol: "gear", section: "Go to", run: onOpenSettings))
 
         for s in servers {
             let running = processes.isRunning(s.id)
             out.append(Command(
                 id: "open-\(s.id)", label: "Open \(s.name)",
                 hint: s.mcVersion ?? s.serverType.label, keywords: s.serverType.label,
-                symbol: "server.rack", section: "Go to", statusColor: statusColor(for: s),
+                symbol: "server", section: "Go to", statusColor: statusColor(for: s),
                 run: { onGoToServer(s, nil) }
             ))
             out.append(Command(
                 id: "power-\(s.id)", label: "\(s.name): \(running ? "Stop" : "Start")",
-                symbol: running ? "stop.fill" : "play.fill", section: "Actions",
+                symbol: running ? "stop" : "play", section: "Actions",
                 run: { toggle(s) }
             ))
             for section in ServerSection.allCases where section.applies(to: s.serverType) {
@@ -84,10 +84,10 @@ struct CommandPalette: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(CPColor.inkFaint)
-                TextField("Jump to a server, tab, or action…", text: $query)
+                Image(icon: "search").foregroundStyle(CPColor.inkFaint)
+                TextField(cp: "Jump to a server, tab, or action…", text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(CPFont.body())
                     .focused($focused)
                     .onKeyPress(.downArrow) { active = min(active + 1, max(results.count - 1, 0)); return .handled }
                     .onKeyPress(.upArrow) { active = max(active - 1, 0); return .handled }
@@ -96,12 +96,11 @@ struct CommandPalette: View {
                         return .handled
                     }
                     .onKeyPress(.escape) { onDismiss(); return .handled }
-                Text("esc").font(.caption2).foregroundStyle(CPColor.inkGhost)
+                Text("esc").font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .background(CPColor.surface2).clipShape(RoundedRectangle(cornerRadius: 3))
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(CPColor.surface)
 
             Rectangle().fill(CPColor.lineSoft).frame(height: 1)
 
@@ -110,7 +109,7 @@ struct CommandPalette: View {
                     LazyVStack(spacing: 2) {
                         if results.isEmpty {
                             Text("Nothing matches \"\(query)\".")
-                                .font(.callout).foregroundStyle(CPColor.inkFaint)
+                                .font(CPFont.caption()).foregroundStyle(CPColor.inkFaint)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 24)
                         } else {
@@ -132,14 +131,12 @@ struct CommandPalette: View {
             .frame(maxHeight: 420)
         }
         .frame(width: 520)
-        .background(CPColor.surface)
+        .background(CPColor.solid)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(CPColor.line))
         .shadow(radius: 30)
         .onChange(of: query) { active = 0 }
-        .task {
-            focused = true
-        }
+        .onAppear { DispatchQueue.main.async { focused = true } }
     }
 
     private func run(_ command: Command) {
@@ -190,17 +187,17 @@ private struct CommandRow: View {
             if let statusColor = command.statusColor {
                 Circle().fill(statusColor).frame(width: 7, height: 7)
             } else {
-                Image(systemName: command.symbol).font(.caption).foregroundStyle(CPColor.inkFaint).frame(width: 14)
+                Image(icon: command.symbol).font(CPIcon.micro()).foregroundStyle(CPColor.inkFaint).frame(width: 14)
             }
-            Text(command.label).font(.system(size: 13)).foregroundStyle(isActive ? CPColor.ink : CPColor.inkDim)
+            Text(command.label).font(CPFont.body()).foregroundStyle(isActive ? CPColor.ink : CPColor.inkDim)
                 .lineLimit(1)
             Spacer(minLength: 8)
             if let hint = command.hint {
-                Text(hint).font(.caption2).foregroundStyle(CPColor.inkFaint)
+                Text(hint).font(CPFont.tiny()).foregroundStyle(CPColor.inkFaint)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(isActive ? CPColor.surface3 : Color.clear)
+        .background(isActive ? CPColor.surface4 : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }

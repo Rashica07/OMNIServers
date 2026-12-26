@@ -1,80 +1,71 @@
 import SwiftUI
 
-/// First-run welcome on an empty Overview: three steps and a one-click server.
+/// The Overview without servers: three steps, the EULA and one button that does them.
 struct WelcomeCard: View {
     let existing: [ServerRecord]
     let onCreated: (ServerRecord) -> Void
     @Bindable private var router = AppRouter.shared
-    @State private var busy = false
-    @State private var message = ""
-    @State private var errorText: String?
+    @State private var quick: QuickCreate
+
+    init(existing: [ServerRecord], quick: QuickCreate? = nil, onCreated: @escaping (ServerRecord) -> Void) {
+        self.existing = existing; self.onCreated = onCreated; _quick = State(initialValue: quick ?? QuickCreate())
+    }
+
+    /// For pictures: the card while it works, or after it failed.
+    init(message: String? = nil, error: String? = nil) {
+        self.init(existing: [], quick: QuickCreate(message: message, error: error)) { _ in }
+    }
 
     var body: some View {
-        VStack(spacing: 18) {
+        let busy = quick.busy
+        let shape = RoundedRectangle(cornerRadius: 24, style: .circular)
+        VStack(spacing: 20) {
             LogoMark(size: 64)
             VStack(spacing: 6) {
-                Text("Host your own Minecraft world").font(CPFont.display(24, weight: .semibold)).foregroundStyle(CPColor.ink)
-                Text("OMNIServers runs it on this Mac. Friends join with one address.")
-                    .font(.callout).foregroundStyle(CPColor.inkDim).multilineTextAlignment(.center)
+                Text("Host your own Minecraft world").font(CPFont.display(24)).tracking(-0.48).foregroundStyle(CPColor.ink).accessibilityAddTraits(.isHeader)
+                Text("OMNIServers runs it on this computer. Friends join with one address.").font(CPFont.text(13)).foregroundStyle(CPColor.inkDim)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                step("plus.square.on.square", "Create", "One click gets the latest Minecraft with the right memory.")
-                step("play.fill", "Start", "Java is installed for you if it is missing.")
-                step("person.2.fill", "Share", "The Network tab shows what friends should type.")
+            .multilineTextAlignment(.center)
+            VStack(alignment: .leading, spacing: 12) {
+                step("plus", "Create", "The latest Minecraft, with the right memory.")
+                step("play", "Start", "Java is installed for you if it is missing.")
+                step("users", "Share", "The Network tab shows what friends should type.")
             }
-            if busy {
-                VStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(message).font(.caption).foregroundStyle(CPColor.inkDim)
-                }
-            } else {
-                VStack(spacing: 10) {
-                    Button { Task { await create() } } label: {
-                        Text("Create my server").font(.system(size: 14, weight: .semibold)).foregroundStyle(CPColor.onAccent)
-                            .frame(maxWidth: .infinity).padding(.vertical, 10)
-                            .background(CPColor.accent, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-                    Button { router.showCreate = true } label: {
-                        Text("Choose a version, modpack or game mode").frame(maxWidth: .infinity).padding(.vertical, 4)
-                    }
-                    .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let error = quick.error { CPBanner(tone: .bad, title: "Couldn't create the server", message: error) }
+            if quick.refused { CPBanner(tone: .warn, title: "Nothing was created", message: CreatePermission.refused) }
+            if !busy { EulaRow(accepted: $quick.eula) }
+            VStack(spacing: 8) {
+                Button(busy ? "Creating…" : "Create my server") { Task { await quick.press() } }.cpButton(.primary, block: true, busy: busy)
+                    .disabled(!quick.eula && !busy).help(quick.eula || busy ? "" : "Accept the EULA first")
+                if busy {
+                    Text(quick.message).font(CPFont.text(12)).foregroundStyle(CPColor.inkDim).multilineTextAlignment(.center).frame(minHeight: CPControl.height)
+                } else {
+                    Button("Choose a version, modpack or game mode") { router.creating = .own }.cpButton(block: true)
                 }
             }
-            if !busy {
-                Button { Task { await UpdateFlow.shared.openLauncher() } } label: {
-                    Label("Play Minecraft with OMNI Launcher", systemImage: "cube.fill").font(.callout)
-                }
-                .buttonStyle(.plain).foregroundStyle(CPColor.inkDim)
-                .help(OMNILauncherLink.installedURL() == nil ? "Download and install OMNI Launcher" : "Open OMNI Launcher")
+            Button { Task { await UpdateFlow.shared.openLauncher() } } label: {
+                Label("Play Minecraft with OMNI Launcher", icon: "cube").font(CPFont.text(12, weight: .medium)).padding(4)
             }
-            if let errorText { Text(errorText).font(.caption).foregroundStyle(CPColor.bad) }
+            .cpPlain().foregroundStyle(CPColor.inkDim).disabled(busy)
         }
-        .padding(36)
+        .padding(32)
         .frame(maxWidth: 480)
-        .background(CPColor.surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(CPColor.line, lineWidth: 1))
+        .background(CPColor.surface2, in: shape)
+        .overlay(shape.strokeBorder(CPColor.line, lineWidth: 1))
+        .sheet(isPresented: $quick.asking) { DownloadQuestionView(java: true) { yes in Task { await quick.answer(yes) } } }
+        .onAppear { quick.existing = existing; quick.done = onCreated }
     }
 
     private func step(_ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(CPColor.accentSoft)
-                .frame(width: 30, height: 30)
-                .background(CPColor.accentMuted, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        HStack(spacing: 12) {
+            Image(icon: symbol).font(.system(size: 16)).foregroundStyle(CPColor.ink)
+                .frame(width: 36, height: 36).background(CPColor.surface3, in: RoundedRectangle(cornerRadius: 14, style: .circular))
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(CPColor.ink)
-                Text(text).font(.callout).foregroundStyle(CPColor.inkDim).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(CPFont.text(14, weight: .semibold)).foregroundStyle(CPColor.ink)
+                Text(text).font(CPFont.text(12)).foregroundStyle(CPColor.inkDim).fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    private func create() async {
-        busy = true; errorText = nil; message = "Getting ready…"
-        defer { busy = false }
-        do {
-            guard let base = CreateServerWizard.defaultServersDir() else { throw ProvisionError.message("Couldn't find your Documents folder.") }
-            let rec = try await QuickServer.create(existing: existing, baseDir: base) { p in Task { @MainActor in message = p.message } }
-            onCreated(rec)
-        } catch { errorText = error.localizedDescription }
+        .accessibilityElement(children: .combine)
     }
 }

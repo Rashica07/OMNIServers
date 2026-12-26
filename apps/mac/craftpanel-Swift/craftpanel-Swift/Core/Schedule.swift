@@ -20,7 +20,7 @@ nonisolated struct Schedule: Codable, Sendable, Equatable {
     var maxCrashRestarts: UInt32 = 0
     /// "HH:MM" local — start the server once a day at this time, if it
     /// isn't already running. Pair with "Stay awake on power" in
-    /// OMNIServers Settings so the Mac is actually up to notice.
+    /// OMNIServers settings so the Mac is actually up to notice.
     var scheduledStart: String?
     /// "HH:MM" local — restart once a day at this time
     var dailyRestart: String?
