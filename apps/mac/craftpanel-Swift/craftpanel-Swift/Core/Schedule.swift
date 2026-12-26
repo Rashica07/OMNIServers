@@ -62,7 +62,12 @@ nonisolated struct Schedule: Codable, Sendable, Equatable {
 
 nonisolated enum ScheduleStore {
     static func read(_ server: ServerRecord) -> Schedule {
-        guard let json = server.scheduleJSON, let data = json.data(using: .utf8) else { return Schedule() }
+        guard let json = server.scheduleJSON, let data = json.data(using: .utf8) else {
+            // OMNIHost servers come back after a crash unless their owner said otherwise.
+            var s = Schedule()
+            s.restartOnCrash = server.serverType.isOmniHost
+            return s
+        }
         return (try? JSONDecoder().decode(Schedule.self, from: data)) ?? Schedule()
     }
 

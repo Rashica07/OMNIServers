@@ -67,6 +67,9 @@ nonisolated enum ServerFileCollector {
             || l.hasPrefix("crash-reports/")
             || l.hasPrefix(".craftpanel-trash/")
             || l.hasPrefix(".craftpanel-staging-")
+            || l.hasPrefix(OmniHostUpdate.staging)
+            || l.hasPrefix(".omnihost-before-")
+            || l.hasPrefix("\(OmniHostGuard.damagedDir)/")
             || l == ".craftpanel-session.json"
             || l.hasSuffix(".lock")
             || l == ".ds_store"

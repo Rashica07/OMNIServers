@@ -50,15 +50,22 @@ final class PumpkinEngineTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: PumpkinEngine.binaryURL(tag: "9.9.9", root: root).path))
     }
 
-    func testInstalledBinaryPrefersPinnedThenNewest() throws {
+    func testInstalledBinaryIsOnlyEverTheReleaseAskedFor() throws {
         let root = tempDir(), src = tempDir().appending(path: "dl")
         let data = Data("x".utf8); try data.write(to: src)
-        XCTAssertNil(PumpkinEngine.installedBinary(root: root))
         _ = try PumpkinEngine.place(downloaded: src, expectedSHA256: sha(data), tag: "0.1.0", root: root)
-        _ = try PumpkinEngine.place(downloaded: src, expectedSHA256: sha(data), tag: "0.3.0", root: root)
-        XCTAssertTrue(PumpkinEngine.installedBinary(root: root)!.path.contains("/0.3.0/"))
-        _ = try PumpkinEngine.place(downloaded: src, expectedSHA256: sha(data), tag: PumpkinEngine.pinnedTag, root: root)
-        XCTAssertTrue(PumpkinEngine.installedBinary(root: root)!.path.contains(PumpkinEngine.pinnedTag))
+        XCTAssertNil(PumpkinEngine.installedBinary(root: root))
+        XCTAssertNotNil(PumpkinEngine.installedBinary(tag: "0.1.0", root: root))
+    }
+
+    func testReleaseListIsNewestFirstAndReadsItsTags() {
+        XCTAssertEqual(PumpkinEngine.minecraftVersion, "26.4.1")
+        XCTAssertEqual(PumpkinEngine.minecraft(ofTag: "0.2.2+26.3-26.60"), "26.3")
+        XCTAssertEqual(PumpkinEngine.release(forWorldVersion: 5023)?.minecraft, "26.3")
+        XCTAssertNil(PumpkinEngine.release(forWorldVersion: 999_999))
+        let tops = PumpkinEngine.releases.map(\.worldVersions.upperBound)
+        XCTAssertEqual(tops, tops.sorted(by: >))
+        XCTAssertEqual(PumpkinEngine.tag(ofBinary: PumpkinEngine.binaryURL(tag: "a+b-c").path), "a+b-c")
     }
 }
 

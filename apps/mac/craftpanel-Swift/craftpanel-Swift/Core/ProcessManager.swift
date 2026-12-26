@@ -78,15 +78,19 @@ final class ProcessManager {
     /// so a server isn't orphaned.
     @MainActor func shutdownAll() {
         for rt in runtimes.values where rt.isRunning && rt.snapshot.status != .stopping {
-            try? rt.stop()
+            try? rt.stop(final: true)
         }
     }
 
+    /// How long the slowest running server may take to stop.
+    @MainActor var stopBudget: TimeInterval { runtimes.values.filter(\.isRunning).map(\.stopBudget).max() ?? 0 }
+
     /// Run `body` (a backup/snapshot) with the world flushed and autosave
-    /// paused; autosave is always turned back on afterwards.
+    /// paused; autosave is always turned back on afterwards. Doesn't run it when an
+    /// OMNIHost server couldn't save: that backup would be missing something.
     @MainActor func withSavesPaused<T: Sendable>(_ id: UUID, _ body: @Sendable () async throws -> T) async throws -> T {
         let rt = runtime(for: id)
-        let paused = await rt.pauseSaves()
+        let paused = try await rt.pauseSaves()
         defer { if paused { rt.resumeSaves() } }
         return try await body()
     }

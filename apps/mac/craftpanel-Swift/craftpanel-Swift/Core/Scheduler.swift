@@ -37,6 +37,8 @@ final class Scheduler {
         var crashCount: UInt32 = 0
         var lastCrashSeen: Date = .distantPast
         var gaveUp = false
+        /// A restart is already on its way; the same crash isn't counted twice while waiting for it.
+        var restartDue: Date = .distantPast
         var warned: Date?
         var lastStatus: ServerStatus?
         var lastIntervalBackup: Date = .distantPast
@@ -93,15 +95,23 @@ final class Scheduler {
             }
 
             // --- on-start commands (once, when it becomes running) ---
-            if status == .running, prev != .running, let cmds = sch.onStartCommands, !cmds.isEmpty {
+            // (a stop that was called off goes back to running: that isn't a start)
+            if status == .running, prev != .running, prev != .stopping, let cmds = sch.onStartCommands, !cmds.isEmpty {
                 for c in cmds where !c.trimmingCharacters(in: .whitespaces).isEmpty {
                     try? runtime.writeStdin(c)
                     console(server, "ran start command: \(c)")
                 }
             }
 
+            // --- a frozen OMNIHost server: end it, and the crash restart below brings it back ---
+            if sch.restartOnCrash, runtime.isHung {
+                state[server.id] = ds
+                runtime.endHung()
+                continue
+            }
+
             // --- crash auto-restart ---
-            if sch.restartOnCrash, status == .crashed {
+            if sch.restartOnCrash, status == .crashed, now > ds.restartDue {
                 if now.timeIntervalSince(ds.lastCrashSeen) > Self.crashWindowSeconds {
                     ds.crashCount = 0
                     ds.gaveUp = false
@@ -111,6 +121,7 @@ final class Scheduler {
                     if ds.crashCount < sch.maxRestarts {
                         ds.crashCount += 1
                         let n = ds.crashCount, max = sch.maxRestarts
+                        ds.restartDue = now.addingTimeInterval(TimeInterval(min(5 * UInt64(n), 60)) + 5)
                         state[server.id] = ds
                         console(server, "server crashed — restarting (\(n)/\(max))")
                         scheduleCrashRestart(server: server, afterSeconds: min(5 * UInt64(n), 60))
@@ -226,7 +237,8 @@ final class Scheduler {
             guard let self else { return }
             try? self.processes.stop(id)
             // wait for it to go down, then bring it back
-            for _ in 0..<120 {
+            let end = Date().addingTimeInterval(max(60, self.processes.runtime(for: id).stopBudget + 15))
+            while Date() < end {
                 try? await Task.sleep(for: .milliseconds(500))
                 if !self.processes.isRunning(id) { break }
             }

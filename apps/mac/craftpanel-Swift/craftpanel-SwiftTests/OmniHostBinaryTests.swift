@@ -17,43 +17,52 @@ final class OmniHostAdapterTests: XCTestCase {
         let a = tempDir(), b = tempDir(), c = tempDir()
         FileManager.default.createFile(atPath: a.appending(path: "pumpkin.toml").path, contents: Data())
         FileManager.default.createFile(atPath: b.appending(path: "omnihost.toml").path, contents: Data())
-        XCTAssertNotNil(OmniHostAdapter.inspect(at: a, engine: nil))
-        XCTAssertNotNil(OmniHostAdapter.inspect(at: b, engine: nil))
-        XCTAssertNil(OmniHostAdapter.inspect(at: c, engine: nil))
+        XCTAssertNotNil(OmniHostAdapter.inspect(at: a))
+        XCTAssertNotNil(OmniHostAdapter.inspect(at: b))
+        XCTAssertNil(OmniHostAdapter.inspect(at: c))
     }
 
     func testResolveBinaryPrefersStoredAbsolutePath() {
         let dir = tempDir(), engineDir = tempDir()
-        let stored = engineDir.appending(path: "stored"), installed = engineDir.appending(path: "installed")
-        makeExecutable(at: stored); makeExecutable(at: installed)
-        XCTAssertEqual(OmniHostAdapter.resolveBinary(launchTarget: stored.path, serverDir: dir, engine: installed)?.path, stored.path)
+        let stored = engineDir.appending(path: "stored")
+        makeExecutable(at: stored)
+        XCTAssertEqual(OmniHostAdapter.resolveBinary(launchTarget: stored.path, serverDir: dir, root: engineDir)?.path, stored.path)
     }
 
-    func testResolveBinaryFallsBackToInstalledEngineWhenStoredFileIsGone() {
-        let dir = tempDir(), engineDir = tempDir()
-        let installed = engineDir.appending(path: "installed")
-        makeExecutable(at: installed)
-        XCTAssertEqual(OmniHostAdapter.resolveBinary(launchTarget: "/gone/pumpkin", serverDir: dir, engine: installed)?.path, installed.path)
-        XCTAssertNil(OmniHostAdapter.resolveBinary(launchTarget: "/gone/pumpkin", serverDir: dir, engine: nil))
+    /// Another release would change the world for good, so a missing engine is never swapped for one.
+    func testAMissingEngineIsOnlyReplacedByTheSameRelease() throws {
+        let dir = tempDir(), root = tempDir()
+        let old = "0.2.2+26.3-26.60", gone = "/gone/engines/pumpkin/\(old)/pumpkin"
+        func install(_ tag: String) throws {
+            let f = PumpkinEngine.binaryURL(tag: tag, root: root)
+            try FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+            makeExecutable(at: f)
+        }
+        try install(PumpkinEngine.pinnedTag)
+        XCTAssertNil(OmniHostAdapter.resolveBinary(launchTarget: gone, serverDir: dir, root: root))
+        XCTAssertTrue(OmniHostAdapter.missingEngineReason(launchTarget: gone, serverDir: dir).contains("26.3"))
+        try install(old)
+        XCTAssertEqual(OmniHostAdapter.resolveBinary(launchTarget: gone, serverDir: dir, root: root)?.path, PumpkinEngine.binaryURL(tag: old, root: root).path)
+        XCTAssertNil(OmniHostAdapter.resolveBinary(launchTarget: "/gone/pumpkin", serverDir: dir, root: root))
     }
 
     func testResolveBinaryFindsRelativeFileInServerFolder() {
         let dir = tempDir()
         makeExecutable(at: dir.appending(path: "pumpkin"))
-        XCTAssertEqual(OmniHostAdapter.resolveBinary(launchTarget: "pumpkin", serverDir: dir, engine: nil)?.path, dir.appending(path: "pumpkin").path)
+        XCTAssertEqual(OmniHostAdapter.resolveBinary(launchTarget: "pumpkin", serverDir: dir, root: tempDir())?.path, dir.appending(path: "pumpkin").path)
     }
 
     func testNonExecutableFileDoesNotCount() {
         let dir = tempDir()
         makeExecutable(at: dir.appending(path: "pumpkin"), executable: false)
-        XCTAssertNil(OmniHostAdapter.resolveBinary(launchTarget: "pumpkin", serverDir: dir, engine: nil))
+        XCTAssertNil(OmniHostAdapter.resolveBinary(launchTarget: "pumpkin", serverDir: dir, root: tempDir()))
     }
 
     func testStartCommandRunsInServerFolderWithNoArguments() throws {
         let dir = tempDir(), engineDir = tempDir()
         let engine = engineDir.appending(path: "pumpkin"); makeExecutable(at: engine)
         let cfg = ServerConfig(path: dir, launchTarget: engine.path, javaPath: "", ramMB: 2048, serverType: .omnihost, jvmArgs: nil)
-        let p = try XCTUnwrap(OmniHostAdapter.startCommand(config: cfg, engine: nil))
+        let p = try XCTUnwrap(OmniHostAdapter.startCommand(config: cfg, root: tempDir()))
         XCTAssertEqual(p.executableURL?.path, engine.path)
         XCTAssertEqual(p.currentDirectoryURL?.path, dir.path)
         XCTAssertEqual(p.arguments, [])
@@ -61,7 +70,7 @@ final class OmniHostAdapterTests: XCTestCase {
 
     func testStartCommandIsNilWithoutAnyEngine() {
         let cfg = ServerConfig(path: tempDir(), launchTarget: "/gone/pumpkin", javaPath: "", ramMB: 2048, serverType: .omnihost, jvmArgs: nil)
-        XCTAssertNil(OmniHostAdapter.startCommand(config: cfg, engine: nil))
+        XCTAssertNil(OmniHostAdapter.startCommand(config: cfg, root: tempDir()))
     }
 
     // Lines copied from a real run of the 0.2.2+26.3-26.60 binary.

@@ -79,6 +79,36 @@ final class ServerRuntime {
     @MainActor private var logTailTask: Task<Void, Never>?
     /// Matches `process::GRACEFUL_STOP_SECS`.
     static let gracefulStopSeconds: UInt64 = 25
+    /// OMNIHost writes the whole world on its way out: a big world on a slow disk needs longer.
+    static let omniStopSeconds: UInt64 = 90
+    static let omniSaveSeconds: TimeInterval = 120
+
+    // MARK: OMNIHost state
+
+    /// The running engine's own control channel, when it has one.
+    @MainActor private var control: OmniHostControl.Endpoint?
+    @MainActor private var serverDir: URL?
+    /// Backups running right now; saving goes back on when the last one is done.
+    @MainActor private var pauseCount = 0
+    /// Answered before, and now not for two minutes. The scheduler restarts it when the owner allows that.
+    @MainActor private(set) var isHung = false
+    /// Ended by us because it hung: that is a crash, not a stop.
+    @MainActor private var endedAsHung = false
+    @MainActor private var healthTask: Task<Void, Never>?
+    /// The engine said the world couldn't be written (it carries on, and even exits as if all was well).
+    @MainActor private var saveTrouble: String?
+    @MainActor private var toldSaveTrouble = false
+    @MainActor private var lastError: String?
+    /// A stop was called off because the world couldn't be saved; the next one goes through.
+    @MainActor private var stopWithoutSaving = false
+    /// Why this server mustn't start right now (its world is being updated).
+    @MainActor var maintenance: String?
+
+    @MainActor private var stopSeconds: UInt64 { runningType.isOmniHost ? Self.omniStopSeconds : Self.gracefulStopSeconds }
+    /// The longest a stop can take before it is forced, for whoever waits for it.
+    @MainActor var stopBudget: TimeInterval {
+        runningType.isOmniHost ? Self.omniSaveSeconds + TimeInterval(Self.omniStopSeconds) + 15 : TimeInterval(Self.gracefulStopSeconds) + 5
+    }
 
     /// Console-only splash, printed by OMNIServers (not written to the
     /// server's own log). The Rust version linked the GitHub repo; left out
@@ -206,13 +236,17 @@ final class ServerRuntime {
     /// taken now isn't a torn copy of region files mid-write. Waits for the
     /// server's own "Saved the game" (bounded). No-op when not running or
     /// reattached without stdin (returns false; caller should still proceed).
-    @MainActor func pauseSaves(timeout: Duration = .seconds(10)) async -> Bool {
+    /// OMNIHost answers whether the save worked: throws when it didn't, because a backup made then
+    /// would look fine and miss what was built.
+    @MainActor func pauseSaves(timeout: Duration = .seconds(10)) async throws -> Bool {
+        if runningType.isOmniHost, isRunning { return try await pauseOmniSaves() }
         guard isRunning, adoptedPid == nil, snapshot.status == .running else { return false }
         let mark = seq
         do {
             try writeStdin("save-off")
             try writeStdin("save-all flush")
         } catch { return false }
+        pauseCount += 1
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             if lines.contains(where: { $0.id > mark && $0.text.contains("Saved the game") }) { break }
@@ -221,8 +255,162 @@ final class ServerRuntime {
         return true
     }
 
+    /// The last backup to finish turns saving back on.
     @MainActor func resumeSaves() {
-        try? writeStdin("save-on")
+        pauseCount = max(0, pauseCount - 1)
+        if pauseCount == 0 { try? writeStdin("save-on") }
+    }
+
+    @MainActor private func pauseOmniSaves() async throws -> Bool {
+        guard snapshot.status == .running else {
+            throw ProcessError.notSaved("The server is still starting or stopping, so no backup was made. Try again when it's ready.")
+        }
+        if adoptedPid != nil, control == nil { return false }   // started by an older OMNIServers: nothing to ask
+        pauseCount += 1
+        do {
+            if adoptedPid == nil, pauseCount == 1 { try writeStdin("save-off") }
+            try await saveOmniWorld()
+            return true
+        } catch {
+            resumeSaves()
+            throw ProcessError.notSaved("The server couldn't save its world, so no backup was made. \(error.localizedDescription)")
+        }
+    }
+
+    /// Returns once the world is on disk; throws with a plain reason when it isn't.
+    @MainActor private func saveOmniWorld(timeout: TimeInterval = 180) async throws {
+        saveTrouble = nil
+        var answered = false
+        if let control {
+            do {
+                try await OmniHostControl.save(control, timeout: timeout)
+                answered = true
+            } catch OmniHostControl.Failure.refused(let why) {
+                throw ProcessError.notSaved(OmniHostLog.explain(why) ?? OmniHostLog.rename(why))
+            } catch where adoptedPid != nil { throw error }   // no console to fall back on
+            catch {}
+        }
+        if !answered {
+            let mark = seq
+            try writeStdin("save-all flush")
+            let end = ContinuousClock.now + .seconds(60)
+            while !lines.contains(where: { $0.id > mark && $0.text.contains("Saved the game") }) {
+                guard isRunning, ContinuousClock.now < end else { throw OmniHostControl.Failure.noAnswer }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        // Engine 0.2.2 says "saved" a moment early, and says yes even when it failed; its log tells.
+        if let serverDir {
+            let world = serverDir.appending(path: PumpkinConfig.levelName(serverDir: serverDir), directoryHint: .isDirectory)
+            await Task.detached { await OmniHostGuard.waitUntilQuiet(world: world) }.value
+        }
+        if let saveTrouble { throw ProcessError.notSaved(saveTrouble) }
+    }
+
+    /// Before a stop: is everything written? False when it isn't and the stop was called off, so nobody loses
+    /// what was just built. `final` (quitting) and a second Stop go ahead anyway.
+    @MainActor private func saveBeforeStop(wasRunning: Bool, final: Bool) async -> Bool {
+        guard wasRunning, let control else { return true }
+        saveTrouble = nil
+        var trouble: String?
+        do { try await OmniHostControl.save(control, timeout: Self.omniSaveSeconds) }
+        catch OmniHostControl.Failure.refused(let why) { trouble = OmniHostLog.explain(why) ?? OmniHostLog.rename(why) }
+        catch {}   // no answer: the stop itself saves too
+        try? await Task.sleep(for: .milliseconds(300))
+        trouble = trouble ?? saveTrouble
+        guard snapshot.status == .stopping else { return false }   // gone, or force-stopped, in the meantime
+        guard let trouble, !final, !stopWithoutSaving else { return true }
+        stopWithoutSaving = true
+        snapshot.stopRequested = false
+        setStatus(.running)
+        push(.system, "Not stopped, because the world couldn't be saved. \(trouble) Then press Stop again. (Pressing Stop again now stops it anyway, and loses what isn't saved.)")
+        if !isRunningUnitTests { Toasts.shared.error("\(displayName) wasn't stopped", detail: "The world couldn't be saved. \(trouble)") }
+        return false
+    }
+
+    /// Watches the engine's own lines for what the console doesn't make clear.
+    @MainActor private func notice(_ raw: String) {
+        if OmniHostLog.isSaveTrouble(raw) {
+            let why = OmniHostLog.explain(raw) ?? "The world couldn't be saved."
+            saveTrouble = why
+            if !toldSaveTrouble {
+                toldSaveTrouble = true
+                push(.system, "[alert] \(why)")
+                if !isRunningUnitTests { Toasts.shared.error("\(displayName) can't save", detail: why) }
+            }
+        }
+        if raw.contains("ERROR") || raw.contains("panicked at") {
+            if OmniHostLog.explain(raw) != nil || lastError == nil { lastError = raw }
+        }
+    }
+
+    /// Asks a running OMNIHost server every half minute whether it is still there. It only counts after a first
+    /// answer, only when the game port is silent too, and not across a sleeping Mac or a backup. A server that
+    /// answers but whose world stands still isn't caught by this.
+    @MainActor private func spawnHealth(dir: URL) {
+        healthTask?.cancel()
+        isHung = false
+        guard let control else { return }
+        let port = PumpkinConfig.javaPort(serverDir: dir)
+        healthTask = Task { [weak self] in
+            var armed = false, misses = 0, toldSlow = false
+            var last = Date(), lastSave = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard let self, !Task.isCancelled, self.isRunning else { return }
+                let slept = Date().timeIntervalSince(last) > 90
+                defer { last = Date() }
+                if self.snapshot.status == .starting, !toldSlow, let s = self.snapshot.startedAt, Date().timeIntervalSince(s) > 300 {
+                    toldSlow = true
+                    self.push(.system, "Still starting. A large world that is being updated can take a while. Don't force-stop it.")
+                }
+                guard !slept, self.snapshot.status == .running, self.pauseCount == 0 else { misses = 0; continue }
+                if await OmniHostControl.isAlive(control) {
+                    if self.isHung { self.isHung = false; self.push(.system, "The server is answering again.") }
+                    armed = true; misses = 0
+                    // A reattached server may have been left with saving off by a backup that never finished.
+                    if self.adoptedPid != nil, Date().timeIntervalSince(lastSave) > 300 {
+                        lastSave = Date()
+                        try? await OmniHostControl.save(control)
+                    }
+                    continue
+                }
+                guard armed else { continue }
+                if let port, await OmniHostControl.answersPing(port: port) { misses = 0; continue }
+                misses += 1
+                if misses == 4, self.snapshot.status == .running {
+                    self.isHung = true
+                    self.push(.system, "[alert] The server hasn't answered for two minutes. It looks frozen.")
+                }
+            }
+        }
+    }
+
+    /// Ends a frozen server so the scheduler can bring it back: asks first, forces after 20 seconds.
+    @MainActor func endHung() {
+        guard isHung, let pid = adoptedPid ?? process?.processIdentifier else { return }
+        isHung = false
+        endedAsHung = true
+        push(.system, "Ending the frozen server…")
+        ServerSession.terminate(pid: pid)
+        Task {
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(500))
+                if !ServerSession.serverAlive(pid: pid) { return }
+            }
+            ServerSession.forceKill(pid: pid)
+        }
+    }
+
+    /// Clears what belongs to one run, when it is over.
+    @MainActor private func endOmniRun() {
+        healthTask?.cancel()
+        healthTask = nil
+        control = nil
+        pauseCount = 0
+        isHung = false
+        endedAsHung = false
+        stopWithoutSaving = false
     }
 
     @MainActor func clearConsole() {
@@ -251,10 +439,16 @@ final class ServerRuntime {
         }
         setStatus(.running)
         displayName = record.name
+        runningType = record.serverType
+        let dir = URL(fileURLWithPath: record.path)
+        serverDir = dir
+        control = record.serverType.isOmniHost ? PumpkinConfig.control(serverDir: dir) : nil
+        toldSaveTrouble = false; lastError = nil
         push(.system, "Reattached to this server (pid \(session.pid)) after a OMNIServers restart. "
             + "Following its log file for new output; commands go over RCON.")
         spawnAdoptedMonitor(record: record, pid: session.pid)
-        spawnLogTail(dir: URL(fileURLWithPath: record.path))
+        spawnLogTail(dir: dir)
+        spawnHealth(dir: dir)
         if rcon != nil {
             Task { [weak self] in
                 guard let list = try? await RconService.shared.players(record: record), let self else { return }
@@ -275,8 +469,13 @@ final class ServerRuntime {
                 if !ServerSession.serverAlive(pid: pid) {
                     guard let self else { return }
                     self.snapshot.pid = nil
-                    self.push(.system, "Reattached server exited.")
-                    self.setStatus(.stopped)
+                    // There is no exit code to read here, but OMNIHost's log ends with a clear line when it stopped by itself.
+                    let crashed = self.runningType.isOmniHost && !self.snapshot.stopRequested
+                        && (self.endedAsHung || !OmniHostGuard.endedCleanly(serverDir: dir))
+                    self.push(.system, crashed ? "The server ended unexpectedly." : "Reattached server exited.")
+                    self.adoptedPid = nil
+                    self.endOmniRun()
+                    self.setStatus(crashed ? .crashed : .stopped)
                     self.clearOnline()
                     self.logTailTask?.cancel()
                     ServerSession.clear(dir: dir)
@@ -296,7 +495,11 @@ final class ServerRuntime {
                 try? await Task.sleep(for: .seconds(1))
                 let new = tail.poll()
                 guard let self, self.adoptedPid != nil else { return }
-                for line in new { self.push(.stdout, line) }
+                for line in new {
+                    guard self.runningType.isOmniHost else { self.push(.stdout, line); continue }
+                    self.notice(line)
+                    if let shown = OmniHostLog.simplify(line) { self.push(.stdout, shown) }
+                }
             }
         }
     }
@@ -314,6 +517,7 @@ final class ServerRuntime {
         guard FileManager.default.fileExists(atPath: record.path, isDirectory: &isDir), isDir.boolValue else {
             throw ProcessError.folderMissing(record.path)
         }
+        if let maintenance { throw ProcessError.launchFailed(maintenance) }
         // Starting again lets RCON back in (a stop had closed it so the server could exit).
         let sid = serverID
         Task { await RconService.shared.endShutdown(sid) }
@@ -323,9 +527,16 @@ final class ServerRuntime {
         // and `force` wasn't passed — matches `start_inner`'s own
         // claim-before-launch ordering exactly.
         let shareDir = URL(fileURLWithPath: record.path)
-        if ShareLease.readShare(dir: shareDir) != nil {
-            try ShareLease.claim(dir: shareDir, deviceID: ShareLease.thisDeviceID, force: force)
+        let shared = ShareLease.readShare(dir: shareDir) != nil
+        if shared { try ShareLease.claim(dir: shareDir, deviceID: ShareLease.thisDeviceID, force: force) }
+        do { try launch(record: record, adapter: adapter, shareDir: shareDir) } catch {
+            // It never ran, so another device may have it.
+            if shared { ShareLease.release(dir: shareDir, deviceID: ShareLease.thisDeviceID) }
+            throw error
         }
+    }
+
+    @MainActor private func launch(record: ServerRecord, adapter: MinecraftAdapter, shareDir: URL) throws {
 
         // Server still on the generic `java` (Apple's stub when no JDK is
         // registered)? Point it at a matching installed runtime first.
@@ -357,8 +568,12 @@ final class ServerRuntime {
             _ = GameServers.fix(type: record.serverType, dir: config.path, name: record.name)
         }
         let omniProc: Process? = record.serverType.isOmniHost ? OmniHostAdapter.startCommand(config: config) : nil
-        if record.serverType.isOmniHost, omniProc == nil {
-            throw ProcessError.launchFailed(OmniHostAdapter.missingEngineReason)
+        if record.serverType.isOmniHost {
+            guard omniProc != nil else {
+                throw ProcessError.launchFailed(OmniHostAdapter.missingEngineReason(launchTarget: record.launchTarget, serverDir: config.path))
+            }
+            let tag = OmniHostAdapter.engineTag(launchTarget: record.launchTarget, serverDir: config.path)
+            for note in try OmniHostAdapter.prepareFolder(config.path, engineTag: tag) { push(.system, "[alert] \(note)") }
         }
         let proc = omniProc ?? (record.serverType.isGame ? GameServers.startCommand(config: config) : adapter.startCommand(config: config))
 
@@ -368,10 +583,7 @@ final class ServerRuntime {
         proc.standardOutput = stdoutPipe
         proc.standardError = stderrPipe
         proc.standardInput = stdinPipe
-        if record.serverType.isOmniHost {
-            OmniHostAdapter.prepareFolder(config.path)
-            push(.system, "Starting OMNIHost…")
-        }
+        if record.serverType.isOmniHost { push(.system, "Starting OMNIHost…") }
 
         // Fresh run: reset transient state, keep the ring so the previous
         // session stays visible until the first new line arrives — same
@@ -413,6 +625,10 @@ final class ServerRuntime {
         adoptedMonitorTask = nil
         adoptedPid = nil
         rcon = nil
+        endOmniRun()
+        serverDir = shareDir
+        control = record.serverType.isOmniHost ? PumpkinConfig.control(serverDir: shareDir) : nil
+        saveTrouble = nil; toldSaveTrouble = false; lastError = nil
 
         snapshot.pid = proc.processIdentifier
         snapshot.startedAt = .now
@@ -427,6 +643,7 @@ final class ServerRuntime {
         ]
         let dir = URL(fileURLWithPath: record.path)
         spawnMonitor(proc, dir: dir)
+        spawnHealth(dir: dir)
 
         // Record the session so a OMNIServers restart re-adopts this
         // server instead of calling it "external".
@@ -443,12 +660,14 @@ final class ServerRuntime {
     /// Graceful: send `stop` over stdin, then force-kill after a timeout.
     /// Mirrors `ProcessManager::stop`. An adopted server has no stdin pipe
     /// to write to, so it takes a separate path via `adoptedPid`.
-    @MainActor func stop() throws {
+    /// OMNIHost saves first and says so when it can't (see `saveBeforeStop`); the clock starts after that.
+    @MainActor func stop(final: Bool = false) throws {
         guard isRunning else {
             throw ProcessError.notRunning
         }
+        let wasRunning = snapshot.status == .running
         if let pid = adoptedPid {
-            try stopAdopted(pid: pid)
+            try stopAdopted(pid: pid, wasRunning: wasRunning, final: final)
             return
         }
         guard let proc = process else {
@@ -456,27 +675,33 @@ final class ServerRuntime {
         }
         snapshot.stopRequested = true
         setStatus(.stopping)
-        push(.system, "Stop requested — sending 'stop'…")
+        push(.system, runningType.isOmniHost ? "Saving the world, then stopping…" : "Stop requested — sending 'stop'…")
         // Hang up our RCON connection first: the server waits for it to close before it will exit.
         let id = serverID
         Task { [weak self] in
             await RconService.shared.beginShutdown(id)
-            try? self?.writeStdin(GameServers.stopCommand(self?.runningType ?? .vanilla))
+            guard let self else { return }
+            if self.runningType.isOmniHost, await self.saveBeforeStop(wasRunning: wasRunning, final: final) == false { return }
+            try? self.writeStdin(GameServers.stopCommand(self.runningType))
+            self.watchStop(proc)
         }
+    }
 
+    @MainActor private func watchStop(_ proc: Process) {
+        let seconds = stopSeconds, omni = runningType.isOmniHost
         // Watchdog: kill if it hasn't exited in time. Never trails off
         // silently — confirms the kill actually landed and says so either
         // way, the same hardening the Rust side got after a real
         // stuck-in-"Stopping" report.
         Task { [weak self] in
-            for _ in 0..<(Self.gracefulStopSeconds * 2) {
+            for _ in 0..<(seconds * 2) {
                 try? await Task.sleep(for: .milliseconds(500))
                 if !proc.isRunning { return }
             }
             guard let self else { return }
             self.push(.system, "Graceful stop timed out — killing process.")
-            proc.terminate()
-            try? await Task.sleep(for: .milliseconds(800))
+            if omni { ServerSession.terminate(pid: proc.processIdentifier) } else { proc.terminate() }
+            for _ in 0..<(omni ? 20 : 2) where proc.isRunning { try? await Task.sleep(for: .milliseconds(omni ? 500 : 400)) }
             if proc.isRunning {
                 // SIGTERM didn't take — escalate to SIGKILL, which a
                 // JVM wedged in shutdown can't ignore.
@@ -495,10 +720,19 @@ final class ServerRuntime {
     /// adopted branch: try RCON `stop` first, and only fall back to
     /// signalling the pid directly if the RCON connection fails (no
     /// recorded endpoint, wrong password, server unreachable, etc).
-    @MainActor private func stopAdopted(pid: Int32) throws {
+    @MainActor private func stopAdopted(pid: Int32, wasRunning: Bool, final: Bool) throws {
         snapshot.stopRequested = true
         setStatus(.stopping)
 
+        if runningType.isOmniHost {
+            push(.system, "Saving the world, then stopping…")
+            Task { [weak self] in
+                guard let self, await self.saveBeforeStop(wasRunning: wasRunning, final: final) else { return }
+                ServerSession.terminate(pid: pid)   // Ctrl-C: the engine saves once more and leaves
+                self.watchAdoptedStop(pid: pid)
+            }
+            return
+        }
         if let (port, password) = rcon {
             push(.system, "Stop requested — 'stop' over RCON…")
             let id = serverID
@@ -521,11 +755,16 @@ final class ServerRuntime {
             ServerSession.terminate(pid: pid)
         }
 
+        watchAdoptedStop(pid: pid)
+    }
+
+    @MainActor private func watchAdoptedStop(pid: Int32) {
+        let seconds = stopSeconds
         // The adopted-monitor task (running since `adopt()`) is what
         // notices the exit and settles status — this watchdog only kills
         // and reports, exactly like the owned-child path.
         Task { [weak self] in
-            for _ in 0..<(Self.gracefulStopSeconds * 2) {
+            for _ in 0..<(seconds * 2) {
                 try? await Task.sleep(for: .milliseconds(500))
                 if !ServerSession.serverAlive(pid: pid) { return }
             }
@@ -627,6 +866,7 @@ final class ServerRuntime {
                     }
                 }
                 if serverType == .omnihost {
+                    self.notice(text)
                     // Short lines under the OMNIHost name; engine chatter is dropped.
                     if let shown = OmniHostLog.simplify(text) { self.push(stream, shown) }
                     continue
@@ -675,11 +915,18 @@ final class ServerRuntime {
             self.snapshot.pid = nil
 
             let clean = code == 0
-            let final: ServerStatus = (self.snapshot.stopRequested || clean) ? .stopped : .crashed
+            let final: ServerStatus = !self.endedAsHung && (self.snapshot.stopRequested || clean) ? .stopped : .crashed
             let how = proc.terminationReason == .uncaughtSignal
                 ? "terminated by signal"
                 : "exit code \(code)"
             self.push(.system, "Process ended (\(how)) — \(final == .crashed ? "crash" : "stopped")")
+            if self.runningType.isOmniHost {
+                // Its last lines may still be on their way through the pipe.
+                try? await Task.sleep(for: .milliseconds(200))
+                if final == .crashed, let why = self.lastError.flatMap(OmniHostLog.explain) { self.push(.system, "Why: \(why)") }
+                if final == .stopped, let trouble = self.saveTrouble { self.push(.system, "[alert] It stopped without saving everything. \(trouble)") }
+            }
+            self.endOmniRun()
             self.setStatus(final)
             self.clearOnline()
             ShareLease.release(dir: dir, deviceID: ShareLease.thisDeviceID)
@@ -740,13 +987,15 @@ enum ProcessError: LocalizedError {
     case launchFailed(String)
     /// Tried to write to stdin on a re-adopted server, which has none.
     case adopted
+    /// The world couldn't be written, said in plain words.
+    case notSaved(String)
 
     var errorDescription: String? {
         switch self {
         case .alreadyRunning: "Server is already running."
         case .notRunning: "Server is not running."
         case .folderMissing(let p): "Server folder is missing: \(p)"
-        case .launchFailed(let m): m
+        case .launchFailed(let m), .notSaved(let m): m
         case .adopted: "This server was reattached after a restart — send commands from the Players tab (RCON)."
         }
     }

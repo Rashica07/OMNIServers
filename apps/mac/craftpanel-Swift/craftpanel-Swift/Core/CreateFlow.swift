@@ -18,7 +18,7 @@ nonisolated enum CreateFlow {
     // MARK: The choices
 
     static let minecraft: [Choice] = [
-        Choice(id: "omnihost", name: "OMNIHost", icon: "zap", blurb: "A fast server on the PumpkinMC engine, for Minecraft 26.3. It needs no Java and little memory. Good for lobbies and creative: mobs and more aren't finished, and mods don't run on it.", tag: "Experimental"),
+        Choice(id: "omnihost", name: "OMNIHost", icon: "zap", blurb: "A fast server on the PumpkinMC engine, for Minecraft \(PumpkinEngine.minecraftVersion). It needs no Java and little memory. Good for lobbies and creative: mobs and more aren't finished, and mods don't run on it.", tag: "Experimental"),
         Choice(id: "paper", name: "Paper", icon: "plug", blurb: "Fast, and it runs plugins. The best pick for most groups of friends.", tag: "Recommended", speed: 5, plugins: true),
         Choice(id: "vanilla", name: "Vanilla", icon: "cube", blurb: "Minecraft exactly as Mojang makes it.", speed: 3),
         Choice(id: "fabric", name: "Fabric", icon: "layers", blurb: "Light, and quick to support a new Minecraft version.", speed: 4, mods: true),

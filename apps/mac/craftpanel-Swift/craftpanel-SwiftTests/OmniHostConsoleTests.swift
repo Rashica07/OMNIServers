@@ -120,11 +120,11 @@ final class PumpkinConfigEditTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = dir.appending(path: "pumpkin.toml")
         try "[networking.java]\naddress = \"0.0.0.0:1\"\n".write(to: f, atomically: true, encoding: .utf8)
-        PumpkinConfig.ensureFavicon(serverDir: dir)
+        try PumpkinConfig.prepare(serverDir: dir, controlPort: nil)
         XCTAssertEqual(PumpkinConfig.rawValue(in: try String(contentsOf: f, encoding: .utf8), section: "", key: "favicon_path"), "\"server-icon.png\"")
         try "favicon_path = \"mine.png\"\n".write(to: f, atomically: true, encoding: .utf8)
-        PumpkinConfig.ensureFavicon(serverDir: dir)
-        XCTAssertEqual(try String(contentsOf: f, encoding: .utf8), "favicon_path = \"mine.png\"\n")
+        try PumpkinConfig.prepare(serverDir: dir, controlPort: nil)
+        XCTAssertEqual(PumpkinConfig.rawValue(in: try String(contentsOf: f, encoding: .utf8), section: "", key: "favicon_path"), "\"mine.png\"")
     }
 }
 

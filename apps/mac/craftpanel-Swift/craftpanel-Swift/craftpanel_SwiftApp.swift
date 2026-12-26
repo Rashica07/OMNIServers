@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard processes.anyRunning, !AppDefaults.keepServersOnQuit else { return .terminateNow }
         processes.shutdownAll()
         Task { @MainActor in
-            let deadline = Date().addingTimeInterval(TimeInterval(ServerRuntime.gracefulStopSeconds + 5))
+            let deadline = Date().addingTimeInterval(processes.stopBudget)
             while processes.anyRunning, Date() < deadline {
                 try? await Task.sleep(for: .milliseconds(250))
             }

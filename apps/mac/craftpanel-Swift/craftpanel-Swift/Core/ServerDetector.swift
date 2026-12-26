@@ -56,7 +56,7 @@ enum ServerDetector {
             // OMNIHost is a native Rust engine — needs no Java at all.
             return DetectionResult(
                 path: path, detected: true, serverType: .omnihost,
-                launchTarget: d.launchTarget, mcVersion: PumpkinEngine.minecraftVersion,
+                launchTarget: d.launchTarget, mcVersion: d.mcVersion,
                 evidence: [PumpkinConfig.fileName], java: nil, warnings: []
             )
         }

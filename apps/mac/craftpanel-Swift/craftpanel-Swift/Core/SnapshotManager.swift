@@ -74,7 +74,9 @@ nonisolated enum SnapshotManager {
     /// The folders that make up the active world (relative to the server
     /// folder), only those that exist.
     static func worldFolders(dir: URL) -> [String] {
-        var level = Properties.load(dir: dir).getOr("level-name", "world")
+        // OMNIHost names its world in pumpkin.toml.
+        let omni = FileManager.default.fileExists(atPath: dir.appending(path: PumpkinConfig.fileName).path)
+        var level = omni ? PumpkinConfig.levelName(serverDir: dir) : Properties.load(dir: dir).getOr("level-name", "world")
         if level.isEmpty || level.contains("/") || level.contains("\\") || level == "." || level == ".." { level = "world" }
         let fm = FileManager.default
         return [level, level + "_nether", level + "_the_end", "worlds/" + level].filter {

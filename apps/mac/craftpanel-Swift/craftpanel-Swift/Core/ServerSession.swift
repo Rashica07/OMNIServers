@@ -59,7 +59,7 @@ nonisolated struct ServerSession: Codable, Sendable {
     /// Ask the process to stop (SIGTERM).
     static func terminate(pid: Int32) {
         guard pid > 0 else { return }
-        // OMNIHost's engine saves on Ctrl-C (SIGINT); SIGTERM would just kill it.
+        // OMNIHost's engine saves and leaves on Ctrl-C (SIGINT), checked on 0.2.2 and 0.3.1.
         kill(pid, commandLine(pid).contains("/engines/pumpkin/") ? SIGINT : SIGTERM)
     }
 

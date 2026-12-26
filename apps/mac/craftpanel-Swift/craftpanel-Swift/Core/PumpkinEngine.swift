@@ -3,16 +3,53 @@ import CryptoKit
 
 /// The engine behind OMNIHost: PumpkinMC, a native Rust Minecraft server (GPLv3).
 ///
-/// OMNIServers does not bundle it. It downloads one pinned release from Pumpkin's GitHub
+/// OMNIServers does not bundle it. It downloads a release from the list below from Pumpkin's GitHub
 /// releases, checks the SHA-256 in that release's `checksums.sha256`, and keeps it under
 /// `Application Support/CraftPanel/engines/pumpkin/<tag>/pumpkin`. A server records the
 /// absolute path of the binary it was made with, so a later engine update never changes an
-/// existing server by surprise.
+/// existing server by surprise: moving to a newer one is `OmniHostUpdate`, which backs the world up first.
 nonisolated enum PumpkinEngine {
-    /// The release that was run and checked by hand (2026-11-19). Newer tags are opt-in.
-    static let pinnedTag = "0.2.2+26.3-26.60"
-    /// The Java Minecraft version this release speaks.
-    static let minecraftVersion = "26.3"
+    /// One engine release OMNIServers knows how to run.
+    struct Release: Sendable, Equatable {
+        /// The release's tag on GitHub, `<engine>+<Minecraft>-<Bedrock>`.
+        var tag: String
+        /// The world save versions it can open. The upper end is what it writes.
+        var worldVersions: ClosedRange<Int>
+        /// The Minecraft version of the oldest world it can take over, for messages.
+        var oldestWorld: String
+        var minecraft: String { PumpkinEngine.minecraft(ofTag: tag) }
+    }
+
+    /// Newest first. **A new Minecraft version is one new line at the top** (and the same line in
+    /// `PumpkinEngine.cs`): new servers use the first line, existing ones offer to update to it.
+    /// Never delete an old line: worlds made with that engine need it to move forward.
+    static let releases: [Release] = [
+        Release(tag: "0.3.1+26.4.1-26.70", worldVersions: 4671...5141, oldestWorld: "1.21.11"),
+        Release(tag: "0.2.2+26.3-26.60", worldVersions: 4435...5023, oldestWorld: "1.21.6"),
+    ]
+    static var current: Release { releases[0] }
+    static var pinnedTag: String { current.tag }
+    /// The Java Minecraft version new servers speak.
+    static var minecraftVersion: String { current.minecraft }
+
+    static func release(tag: String) -> Release? { releases.first { $0.tag == tag } }
+
+    /// `0.3.1+26.4.1-26.70` -> `26.4.1`.
+    static func minecraft(ofTag tag: String) -> String {
+        guard let plus = tag.firstIndex(of: "+") else { return tag }
+        return String(tag[tag.index(after: plus)...].prefix { $0 != "-" })
+    }
+
+    /// The tag inside `.../engines/pumpkin/<tag>/pumpkin`, nil for any other program.
+    static func tag(ofBinary path: String) -> String? {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count >= 4, parts[parts.count - 4] == "engines", parts[parts.count - 3] == "pumpkin" else { return nil }
+        return parts[parts.count - 2]
+    }
+
+    /// The engine that saved a world with this version: the oldest one that reaches it. nil when it is newer than all of them.
+    static func release(forWorldVersion v: Int) -> Release? { releases.last { $0.worldVersions.upperBound >= v } }
+
     static let releasesBase = "https://github.com/Pumpkin-MC/Pumpkin/releases/download"
     private static let userAgent = "OMNIServers/1 pumpkin-install"
 
@@ -67,17 +104,11 @@ nonisolated enum PumpkinEngine {
         root.appending(path: tag, directoryHint: .isDirectory).appending(path: "pumpkin")
     }
 
-    /// The pinned engine when installed, else the newest installed one, else nil.
-    static func installedBinary(root: URL = root) -> URL? {
-        let fm = FileManager.default
-        let pinned = binaryURL(tag: pinnedTag, root: root)
-        if fm.isExecutableFile(atPath: pinned.path) { return pinned }
-        let tags = ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).sorted().reversed()
-        for tag in tags {
-            let b = binaryURL(tag: tag, root: root)
-            if fm.isExecutableFile(atPath: b.path) { return b }
-        }
-        return nil
+    /// This release's program when it is installed, else nil. Never another release: opening a world
+    /// with a different engine changes the world for good.
+    static func installedBinary(tag: String = pinnedTag, root: URL = root) -> URL? {
+        let b = binaryURL(tag: tag, root: root)
+        return FileManager.default.isExecutableFile(atPath: b.path) ? b : nil
     }
 
     // MARK: Install
@@ -92,25 +123,31 @@ nonisolated enum PumpkinEngine {
         let dest = binaryURL(tag: tag, root: root)
         let fm = FileManager.default
         try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-        try fm.copyItem(at: file, to: dest)
-        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dest.path)
+        // Finished next to its final place, then renamed over it: a crash or a full disk half way
+        // never leaves a broken engine where a working one was.
+        let part = dest.deletingLastPathComponent().appending(path: ".pumpkin-\(UUID().uuidString.prefix(8))")
+        defer { try? fm.removeItem(at: part) }
+        try fm.copyItem(at: file, to: part)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: part.path)
         // A file saved by this app is not quarantined, but one copied in by hand may be.
-        removexattr(dest.path, "com.apple.quarantine", 0)
+        removexattr(part.path, "com.apple.quarantine", 0)
+        guard rename(part.path, dest.path) == 0 else {
+            throw ProvisionError.message("Couldn't put the OMNIHost engine in place. Check that your disk isn't full, then try again.")
+        }
         return dest
     }
 
-    /// Downloads and verifies the pinned engine unless it is already installed.
-    static func ensureInstalled(progress: @escaping @Sendable (ProvisionProgress) -> Void) async throws -> URL {
-        if let b = installedBinary() {
+    /// Downloads and verifies this release unless it is already installed.
+    static func ensureInstalled(tag: String = pinnedTag, root: URL = root, progress: @escaping @Sendable (ProvisionProgress) -> Void) async throws -> URL {
+        if let b = installedBinary(tag: tag, root: root) {
             progress(ProvisionProgress(stage: "done", message: "OMNIHost engine is ready.", pct: 100))
             return b
         }
         guard let asset = assetName() else {
             throw ProvisionError.message("OMNIHost has no engine for this Mac yet (Pumpkin ships Apple Silicon builds only).")
         }
-        guard let sumsURL = downloadURL(tag: pinnedTag, file: "checksums.sha256"),
-              let binURL = downloadURL(tag: pinnedTag, file: asset) else {
+        guard let sumsURL = downloadURL(tag: tag, file: "checksums.sha256"),
+              let binURL = downloadURL(tag: tag, file: asset) else {
             throw ProvisionError.message("Bad engine download address.")
         }
         progress(ProvisionProgress(stage: "fetch", message: "Finding the OMNIHost engine…", pct: nil))
@@ -122,7 +159,7 @@ nonisolated enum PumpkinEngine {
               let expected = sums[asset] else {
             throw ProvisionError.message("Couldn't read the engine's checksum list from GitHub.")
         }
-        progress(ProvisionProgress(stage: "download", message: "Downloading the OMNIHost engine (about 100 MB, once)…", pct: 0))
+        progress(ProvisionProgress(stage: "download", message: "Downloading the OMNIHost engine (about 200 MB, once)…", pct: 0))
         var breq = URLRequest(url: binURL, timeoutInterval: 600)
         breq.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         let (tmp, bresp) = try await URLSession.shared.download(for: breq)
@@ -131,8 +168,7 @@ nonisolated enum PumpkinEngine {
             throw ProvisionError.message("Engine download failed (HTTP \((bresp as? HTTPURLResponse)?.statusCode ?? 0)).")
         }
         progress(ProvisionProgress(stage: "verify", message: "Verifying checksum…", pct: nil))
-        let tag = pinnedTag
-        let placed = try await Task.detached { try place(downloaded: tmp, expectedSHA256: expected, tag: tag) }.value
+        let placed = try await Task.detached { try place(downloaded: tmp, expectedSHA256: expected, tag: tag, root: root) }.value
         progress(ProvisionProgress(stage: "done", message: "OMNIHost engine installed.", pct: 100))
         return placed
     }
@@ -352,6 +388,56 @@ nonisolated enum PumpkinConfig {
         return lines.joined(separator: "\n")
     }
 
+    /// The settings file's text, "" when there is none yet. Throws when it exists but can't be read,
+    /// so nobody writes a fresh file over settings that are still there.
+    static func text(serverDir: URL) throws -> String {
+        let url = serverDir.appending(path: fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return "" }
+        guard let t = try? String(contentsOf: url, encoding: .utf8) else {
+            throw ProvisionError.message("This server's settings file (\(fileName)) can't be read, so OMNIServers left it alone. Restore a backup, or check the file.")
+        }
+        return t
+    }
+
+    /// The world's folder name.
+    static func levelName(serverDir: URL) -> String {
+        let t = (try? text(serverDir: serverDir)) ?? ""
+        let n = rawValue(in: t, section: "", key: "default_level_name").map(unquote) ?? "world"
+        return n.isEmpty || n.contains("/") || n.contains("\\") || n == "." || n == ".." ? "world" : n
+    }
+
+    static let controlSection = "networking.management"
+
+    /// Where the running engine listens for OMNIServers (this Mac only), and the key it asks for.
+    static func control(serverDir: URL) -> OmniHostControl.Endpoint? {
+        guard let t = try? text(serverDir: serverDir),
+              rawValue(in: t, section: controlSection, key: "enabled") == "true",
+              let addr = rawValue(in: t, section: controlSection, key: "address").map(unquote),
+              let port = addr.split(separator: ":").last.flatMap({ UInt16($0) }), port != 0,
+              let secret = rawValue(in: t, section: controlSection, key: "secret").map(unquote), secret.count == 40 else { return nil }
+        return OmniHostControl.Endpoint(port: port, secret: secret)
+    }
+
+    /// Everything OMNIServers needs in the file before a start: the icon, a save every minute (the
+    /// engine's own default is five), and the control channel on a free port of this Mac only.
+    static func prepare(serverDir: URL, controlPort: UInt16?) throws {
+        let before = try text(serverDir: serverDir)
+        var t = before
+        if rawValue(in: t, section: "", key: "favicon_path") == nil {
+            t = setting(in: t, section: "", key: "favicon_path", raw: quoted(BrandingManager.iconFile))
+        }
+        let ticks = rawValue(in: t, section: "world", key: "autosave_ticks")
+        if ticks == nil || ticks == "6000" { t = setting(in: t, section: "world", key: "autosave_ticks", raw: "1200") }
+        if let controlPort {
+            let old = rawValue(in: t, section: controlSection, key: "secret").map(unquote) ?? ""
+            let ok = old.count == 40 && old.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+            t = setting(in: t, section: controlSection, key: "enabled", raw: "true")
+            t = setting(in: t, section: controlSection, key: "address", raw: quoted("127.0.0.1:\(controlPort)"))
+            if !ok { t = setting(in: t, section: controlSection, key: "secret", raw: quoted(OmniHostControl.newSecret())) }
+        }
+        if t != before { try t.write(to: serverDir.appending(path: fileName), atomically: true, encoding: .utf8) }
+    }
+
     static func read(serverDir: URL) -> Editable? {
         guard let t = try? String(contentsOf: serverDir.appending(path: fileName), encoding: .utf8) else { return nil }
         return read(toml: t)
@@ -370,7 +456,7 @@ nonisolated enum PumpkinConfig {
     /// Writes the editable settings into the server's `pumpkin.toml`.
     static func apply(_ e: Editable, serverDir: URL) throws {
         let url = serverDir.appending(path: fileName)
-        var t = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        var t = try text(serverDir: serverDir)
         t = setting(in: t, section: javaSection, key: "online_mode", raw: e.onlineMode ? "true" : "false")
         t = setting(in: t, section: javaSection, key: "encryption", raw: e.onlineMode ? "true" : "false")
         t = setting(in: t, section: javaSection, key: "motd", raw: quoted(e.motd.isEmpty ? "A Minecraft Server" : e.motd))
@@ -378,14 +464,5 @@ nonisolated enum PumpkinConfig {
         t = setting(in: t, section: "", key: "default_gamemode", raw: quoted(titleCase(e.gamemode)))
         t = setting(in: t, section: "", key: "default_difficulty", raw: quoted(titleCase(e.difficulty)))
         try t.write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    /// Servers made before the OMNIHost icon existed: point the favicon at `server-icon.png`.
-    static func ensureFavicon(serverDir: URL) {
-        let url = serverDir.appending(path: fileName)
-        guard let t = try? String(contentsOf: url, encoding: .utf8),
-              rawValue(in: t, section: "", key: "favicon_path") == nil else { return }
-        try? setting(in: t, section: "", key: "favicon_path", raw: quoted(BrandingManager.iconFile))
-            .write(to: url, atomically: true, encoding: .utf8)
     }
 }

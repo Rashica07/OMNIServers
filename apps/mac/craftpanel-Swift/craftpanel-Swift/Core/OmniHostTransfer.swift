@@ -33,11 +33,13 @@ nonisolated enum OmniHostTransfer {
     }
 
     enum TransferError: LocalizedError {
-        case notJava, noWorld, notEnoughSpace(needed: Int64, free: Int64), destinationExists(String), copyFailed(String)
+        case notJava, noWorld, tooOld(String), tooNew(String), notEnoughSpace(needed: Int64, free: Int64), destinationExists(String), copyFailed(String)
         var errorDescription: String? {
             switch self {
             case .notJava: "Only Java servers can be moved to OMNIHost."
             case .noWorld: "No world found in this server yet (no level.dat). Start the Java server once so it creates one, then try again."
+            case .tooOld(let v): "This world was last saved before Minecraft \(v), which is the oldest OMNIHost can take over. Change the Java server to \(v) or newer, start it once, then try again."
+            case .tooNew(let v): "This world was saved by a newer Minecraft than OMNIHost supports (\(v)). It can move once OMNIHost catches up."
             case .notEnoughSpace(let n, let f): "Not enough free space: the copy needs about \(format(n)) and \(format(f)) is free."
             case .destinationExists(let p): "A folder named \"\(p)\" already exists. Pick another name."
             case .copyFailed(let m): "Copying the world failed: \(m)"
@@ -242,6 +244,11 @@ nonisolated enum OmniHostTransfer {
         let fm = FileManager.default
         let world = sourceDir.appending(path: s.levelName, directoryHint: .isDirectory)
         guard fm.fileExists(atPath: world.appending(path: "level.dat").path) else { throw TransferError.noWorld }
+        if let v = OmniHostGuard.worldVersion(world: world) {
+            let r = PumpkinEngine.current
+            if v < r.worldVersions.lowerBound { throw TransferError.tooOld(r.oldestWorld) }
+            if v > r.worldVersions.upperBound { throw TransferError.tooNew(r.minecraft) }
+        }
         func jars(_ folder: String) -> Int {
             ((try? fm.contentsOfDirectory(atPath: sourceDir.appending(path: folder).path)) ?? []).filter { $0.hasSuffix(".jar") }.count
         }
