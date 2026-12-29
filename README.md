@@ -5,6 +5,7 @@
 [![Website](https://img.shields.io/badge/website-omniservers.kiqa--dev.it-c83246)](https://omniservers.kiqa-dev.it)
 [![Discord](https://img.shields.io/badge/chat-Discord-5865F2)](https://discord.gg/SQwCjE38Jt)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
+[![Donate on Patreon](donate.svg)](https://www.patreon.com/Rashica07)
 
 **[Website](https://omniservers.kiqa-dev.it)** · **[Download](https://omniservers.kiqa-dev.it/downloads.html)** · **[Discord](https://discord.gg/SQwCjE38Jt)** · **[Contribute](CONTRIBUTING.md)**
 

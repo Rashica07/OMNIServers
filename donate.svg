@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="32" viewBox="0 0 112 32" role="img" aria-labelledby="title">
+  <title id="title">Donate</title>
+  <rect x=".5" y=".5" width="111" height="31" rx="15.5" fill="#C83246" stroke="#B42D3F"/>
+  <circle cx="17" cy="16" r="9" fill="none" stroke="#fff" stroke-width="1.5"/>
+  <path d="M19.5 12.5h-4a2 2 0 1 0 0 4h3a2 2 0 1 1 0 4h-4M17.5 10v12" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4"/>
+  <text x="34" y="20.5" fill="#fff" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" font-weight="700">Donate</text>
+</svg>
