@@ -61,6 +61,9 @@ footer { background: var(--pane); border: 1px solid var(--line); border-top-colo
 .btn-primary:active { background: var(--accent-press); }
 .btn-ghost { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
 .btn-ghost:hover { background: var(--surface-3); }
+.btn-donate { background: var(--surface-2); border-color: var(--line); color: var(--ink); transition: background-color var(--move), border-color var(--move), transform var(--move); }
+.btn-donate:hover { background: var(--surface-3); border-color: var(--accent-soft); }
+.btn-donate svg { width: 16px; height: 16px; flex: none; stroke: var(--accent-soft); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .btn-sm { height: 32px; padding: 0 13px; font-size: 13px; }
 .btn-lg { height: 44px; min-width: 112px; padding: 0 24px; }
 
